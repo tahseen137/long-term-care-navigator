@@ -1,8 +1,8 @@
-"""Initial schema.
+"""Initial long-term care navigator schema.
 
 Revision ID: 20260326_01
 Revises:
-Create Date: 2026-03-26 09:05:00
+Create Date: 2026-03-26 15:30:00
 """
 
 from __future__ import annotations
@@ -19,98 +19,190 @@ depends_on = None
 
 def upgrade() -> None:
     op.create_table(
-        "projects",
+        "users",
         sa.Column("id", sa.String(length=36), nullable=False),
+        sa.Column("username", sa.String(length=50), nullable=False),
+        sa.Column("full_name", sa.String(length=120), nullable=False),
+        sa.Column("password_hash", sa.String(length=255), nullable=False),
+        sa.Column("role", sa.String(length=16), nullable=False),
+        sa.Column("is_active", sa.Boolean(), nullable=False),
+        sa.Column("failed_login_attempts", sa.Integer(), nullable=False),
+        sa.Column("locked_until", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("last_login_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("username", name="uq_users_username"),
+    )
+    op.create_index("ix_users_role", "users", ["role"], unique=False)
+
+    op.create_table(
+        "activity_events",
+        sa.Column("id", sa.String(length=36), nullable=False),
+        sa.Column("actor_user_id", sa.String(length=36), nullable=True),
+        sa.Column("actor_username", sa.String(length=50), nullable=False),
+        sa.Column("action", sa.String(length=64), nullable=False),
+        sa.Column("entity_type", sa.String(length=32), nullable=False),
+        sa.Column("entity_id", sa.String(length=36), nullable=True),
+        sa.Column("care_case_id", sa.String(length=36), nullable=True),
+        sa.Column("description", sa.Text(), nullable=False),
+        sa.Column("details", sa.JSON(), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.ForeignKeyConstraint(["actor_user_id"], ["users.id"], ondelete="SET NULL"),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index("ix_activity_events_action", "activity_events", ["action"], unique=False)
+    op.create_index("ix_activity_events_actor_user_id", "activity_events", ["actor_user_id"], unique=False)
+    op.create_index("ix_activity_events_care_case_id", "activity_events", ["care_case_id"], unique=False)
+    op.create_index("ix_activity_events_created_at", "activity_events", ["created_at"], unique=False)
+
+    op.create_table(
+        "care_cases",
+        sa.Column("id", sa.String(length=36), nullable=False),
+        sa.Column("title", sa.String(length=140), nullable=False),
+        sa.Column("care_recipient_name", sa.String(length=120), nullable=False),
+        sa.Column("care_recipient_age", sa.Integer(), nullable=False),
+        sa.Column("primary_contact_name", sa.String(length=120), nullable=False),
+        sa.Column("primary_contact_email", sa.String(length=160), nullable=False),
+        sa.Column("primary_contact_phone", sa.String(length=40), nullable=False),
+        sa.Column("status", sa.String(length=16), nullable=False),
+        sa.Column("care_level", sa.String(length=24), nullable=False),
+        sa.Column("living_setting", sa.String(length=24), nullable=False),
+        sa.Column("city", sa.String(length=80), nullable=False),
+        sa.Column("state_province", sa.String(length=40), nullable=False),
+        sa.Column("conditions_summary", sa.Text(), nullable=False),
+        sa.Column("goals", sa.Text(), nullable=False),
+        sa.Column("notes", sa.Text(), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+        sa.PrimaryKeyConstraint("id"),
+    )
+
+    op.create_table(
+        "support_members",
+        sa.Column("id", sa.String(length=36), nullable=False),
+        sa.Column("care_case_id", sa.String(length=36), nullable=False),
         sa.Column("name", sa.String(length=120), nullable=False),
-        sa.Column("developer", sa.String(length=120), nullable=False),
-        sa.Column("status", sa.String(length=32), nullable=False),
-        sa.Column("technology_focus", sa.String(length=32), nullable=False),
-        sa.Column("target_cod_year", sa.Integer(), nullable=False),
+        sa.Column("relationship", sa.String(length=80), nullable=False),
+        sa.Column("support_role", sa.String(length=80), nullable=False),
+        sa.Column("email", sa.String(length=160), nullable=False),
+        sa.Column("phone", sa.String(length=40), nullable=False),
+        sa.Column("preferred_contact_method", sa.String(length=16), nullable=False),
         sa.Column("notes", sa.Text(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+        sa.ForeignKeyConstraint(["care_case_id"], ["care_cases.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("care_case_id", "name", "support_role", name="uq_support_member_identity"),
     )
+    op.create_index("ix_support_members_care_case_id", "support_members", ["care_case_id"], unique=False)
 
     op.create_table(
-        "sites",
+        "care_tasks",
         sa.Column("id", sa.String(length=36), nullable=False),
-        sa.Column("project_id", sa.String(length=36), nullable=False),
-        sa.Column("name", sa.String(length=100), nullable=False),
-        sa.Column("region", sa.String(length=16), nullable=False),
-        sa.Column("state", sa.String(length=2), nullable=False),
-        sa.Column("technology", sa.String(length=32), nullable=False),
-        sa.Column("acreage", sa.Float(), nullable=False),
-        sa.Column("distance_to_substation_km", sa.Float(), nullable=False),
-        sa.Column("queue_wait_months", sa.Integer(), nullable=False),
-        sa.Column("estimated_upgrade_cost_musd", sa.Float(), nullable=False),
-        sa.Column("transmission_voltage_kv", sa.Integer(), nullable=False),
-        sa.Column("environmental_sensitivity", sa.Integer(), nullable=False),
-        sa.Column("community_support", sa.Integer(), nullable=False),
-        sa.Column("permitting_complexity", sa.String(length=16), nullable=False),
-        sa.Column("site_control", sa.String(length=16), nullable=False),
-        sa.Column("land_use_conflict", sa.String(length=16), nullable=False),
+        sa.Column("care_case_id", sa.String(length=36), nullable=False),
+        sa.Column("title", sa.String(length=160), nullable=False),
+        sa.Column("category", sa.String(length=24), nullable=False),
+        sa.Column("priority", sa.String(length=16), nullable=False),
+        sa.Column("status", sa.String(length=16), nullable=False),
+        sa.Column("owner_name", sa.String(length=120), nullable=False),
+        sa.Column("due_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("notes", sa.Text(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
-        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["care_case_id"], ["care_cases.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index("ix_sites_project_id", "sites", ["project_id"], unique=False)
-    op.create_index("uq_sites_project_name", "sites", ["project_id", "name"], unique=True)
+    op.create_index("ix_care_tasks_care_case_id", "care_tasks", ["care_case_id"], unique=False)
+    op.create_index("ix_care_tasks_due_at", "care_tasks", ["due_at"], unique=False)
 
     op.create_table(
-        "analysis_runs",
+        "appointments",
         sa.Column("id", sa.String(length=36), nullable=False),
-        sa.Column("project_id", sa.String(length=36), nullable=False),
-        sa.Column("top_pick_site_id", sa.String(length=36), nullable=True),
-        sa.Column("top_pick_site_name", sa.String(length=100), nullable=True),
+        sa.Column("care_case_id", sa.String(length=36), nullable=False),
+        sa.Column("title", sa.String(length=160), nullable=False),
+        sa.Column("provider_name", sa.String(length=120), nullable=False),
+        sa.Column("specialty", sa.String(length=80), nullable=False),
+        sa.Column("scheduled_for", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("location", sa.String(length=160), nullable=False),
+        sa.Column("status", sa.String(length=24), nullable=False),
+        sa.Column("follow_up_required", sa.Boolean(), nullable=False),
+        sa.Column("prep_notes", sa.Text(), nullable=False),
+        sa.Column("follow_up_notes", sa.Text(), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+        sa.ForeignKeyConstraint(["care_case_id"], ["care_cases.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index("ix_appointments_care_case_id", "appointments", ["care_case_id"], unique=False)
+    op.create_index("ix_appointments_scheduled_for", "appointments", ["scheduled_for"], unique=False)
+
+    op.create_table(
+        "medications",
+        sa.Column("id", sa.String(length=36), nullable=False),
+        sa.Column("care_case_id", sa.String(length=36), nullable=False),
+        sa.Column("name", sa.String(length=120), nullable=False),
+        sa.Column("dosage", sa.String(length=80), nullable=False),
+        sa.Column("schedule", sa.String(length=120), nullable=False),
+        sa.Column("prescribed_for", sa.String(length=160), nullable=False),
+        sa.Column("pharmacy", sa.String(length=120), nullable=False),
+        sa.Column("refill_due_date", sa.Date(), nullable=True),
+        sa.Column("adherence_risk", sa.String(length=16), nullable=False),
+        sa.Column("notes", sa.Text(), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+        sa.ForeignKeyConstraint(["care_case_id"], ["care_cases.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("care_case_id", "name", "dosage", name="uq_medication_identity"),
+    )
+    op.create_index("ix_medications_care_case_id", "medications", ["care_case_id"], unique=False)
+    op.create_index("ix_medications_refill_due_date", "medications", ["refill_due_date"], unique=False)
+
+    op.create_table(
+        "guidance_runs",
+        sa.Column("id", sa.String(length=36), nullable=False),
+        sa.Column("care_case_id", sa.String(length=36), nullable=False),
+        sa.Column("risk_level", sa.String(length=16), nullable=False),
+        sa.Column("caregiver_burden_score", sa.Float(), nullable=False),
+        sa.Column("care_continuity_score", sa.Float(), nullable=False),
+        sa.Column("medication_readiness_score", sa.Float(), nullable=False),
         sa.Column("executive_summary", sa.Text(), nullable=False),
-        sa.Column("memo_markdown", sa.Text(), nullable=False),
-        sa.Column("gating_risks", sa.JSON(), nullable=False),
-        sa.Column("portfolio_recommendation", sa.Text(), nullable=False),
+        sa.Column("recommended_actions", sa.JSON(), nullable=False),
+        sa.Column("alert_flags", sa.JSON(), nullable=False),
+        sa.Column("care_plan_markdown", sa.Text(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
-        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["top_pick_site_id"], ["sites.id"]),
+        sa.ForeignKeyConstraint(["care_case_id"], ["care_cases.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index("ix_analysis_runs_project_id", "analysis_runs", ["project_id"], unique=False)
-
-    op.create_table(
-        "analysis_site_results",
-        sa.Column("id", sa.String(length=36), nullable=False),
-        sa.Column("analysis_run_id", sa.String(length=36), nullable=False),
-        sa.Column("site_id", sa.String(length=36), nullable=False),
-        sa.Column("site_name", sa.String(length=100), nullable=False),
-        sa.Column("overall_score", sa.Float(), nullable=False),
-        sa.Column("readiness_tier", sa.String(length=16), nullable=False),
-        sa.Column("rank", sa.Integer(), nullable=False),
-        sa.Column("recommended_for_next_stage", sa.Boolean(), nullable=False),
-        sa.Column("interconnection_score", sa.Float(), nullable=False),
-        sa.Column("permitting_score", sa.Float(), nullable=False),
-        sa.Column("development_score", sa.Float(), nullable=False),
-        sa.Column("community_score", sa.Float(), nullable=False),
-        sa.Column("risk_flags", sa.JSON(), nullable=False),
-        sa.Column("strengths", sa.JSON(), nullable=False),
-        sa.Column("next_actions", sa.JSON(), nullable=False),
-        sa.ForeignKeyConstraint(["analysis_run_id"], ["analysis_runs.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["site_id"], ["sites.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("id"),
-    )
-    op.create_index("ix_analysis_site_results_analysis_run_id", "analysis_site_results", ["analysis_run_id"], unique=False)
-    op.create_index("ix_analysis_site_results_site_id", "analysis_site_results", ["site_id"], unique=False)
+    op.create_index("ix_guidance_runs_care_case_id", "guidance_runs", ["care_case_id"], unique=False)
 
 
 def downgrade() -> None:
-    op.drop_index("ix_analysis_site_results_site_id", table_name="analysis_site_results")
-    op.drop_index("ix_analysis_site_results_analysis_run_id", table_name="analysis_site_results")
-    op.drop_table("analysis_site_results")
+    op.drop_index("ix_guidance_runs_care_case_id", table_name="guidance_runs")
+    op.drop_table("guidance_runs")
 
-    op.drop_index("ix_analysis_runs_project_id", table_name="analysis_runs")
-    op.drop_table("analysis_runs")
+    op.drop_index("ix_medications_refill_due_date", table_name="medications")
+    op.drop_index("ix_medications_care_case_id", table_name="medications")
+    op.drop_table("medications")
 
-    op.drop_index("uq_sites_project_name", table_name="sites")
-    op.drop_index("ix_sites_project_id", table_name="sites")
-    op.drop_table("sites")
+    op.drop_index("ix_appointments_scheduled_for", table_name="appointments")
+    op.drop_index("ix_appointments_care_case_id", table_name="appointments")
+    op.drop_table("appointments")
 
-    op.drop_table("projects")
+    op.drop_index("ix_care_tasks_due_at", table_name="care_tasks")
+    op.drop_index("ix_care_tasks_care_case_id", table_name="care_tasks")
+    op.drop_table("care_tasks")
+
+    op.drop_index("ix_support_members_care_case_id", table_name="support_members")
+    op.drop_table("support_members")
+
+    op.drop_table("care_cases")
+
+    op.drop_index("ix_activity_events_created_at", table_name="activity_events")
+    op.drop_index("ix_activity_events_care_case_id", table_name="activity_events")
+    op.drop_index("ix_activity_events_actor_user_id", table_name="activity_events")
+    op.drop_index("ix_activity_events_action", table_name="activity_events")
+    op.drop_table("activity_events")
+
+    op.drop_index("ix_users_role", table_name="users")
+    op.drop_table("users")

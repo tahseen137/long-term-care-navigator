@@ -78,16 +78,6 @@ def create_user(
     return user
 
 
-def update_user_password(session: Session, user: User, password: str) -> User:
-    user.password_hash = hash_password(password)
-    user.failed_login_attempts = 0
-    user.locked_until = None
-    session.add(user)
-    session.commit()
-    session.refresh(user)
-    return user
-
-
 def update_user(
     session: Session,
     user: User,
@@ -184,7 +174,7 @@ def authenticate_user(session: Session, username: str, password: str, settings: 
 
 
 def can_write(user: User | None) -> bool:
-    return bool(user and user.role in {"admin", "analyst"})
+    return bool(user and user.role in {"admin", "navigator", "caregiver"})
 
 
 def can_manage_users(user: User | None) -> bool:

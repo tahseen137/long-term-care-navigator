@@ -13,7 +13,7 @@ from app.main import create_app
 def settings(tmp_path) -> Settings:
     return Settings(
         app_env="test",
-        database_url=f"sqlite:///{(tmp_path / 'grid-test.db').resolve()}",
+        database_url=f"sqlite:///{(tmp_path / 'care-test.db').resolve()}",
     )
 
 
@@ -40,7 +40,7 @@ def session(settings: Settings) -> Generator[Session, None, None]:
 def auth_settings(tmp_path) -> Settings:
     return Settings(
         app_env="test",
-        database_url=f"sqlite:///{(tmp_path / 'grid-auth-test.db').resolve()}",
+        database_url=f"sqlite:///{(tmp_path / 'care-auth-test.db').resolve()}",
         session_secret="test-session-secret",
         bootstrap_admin_username="admin",
         bootstrap_admin_password="pilot-password",
@@ -55,11 +55,10 @@ def auth_client(auth_settings: Settings) -> Generator[TestClient, None, None]:
 
 
 @pytest.fixture
-def analyst_settings(tmp_path) -> Settings:
-    return Settings(
-        app_env="test",
-        database_url=f"sqlite:///{(tmp_path / 'grid-analyst-test.db').resolve()}",
-        session_secret="test-session-secret",
-        bootstrap_admin_username="admin",
-        bootstrap_admin_password="pilot-password",
+def auth_headers(auth_client: TestClient) -> dict[str, str]:
+    response = auth_client.post(
+        "/api/session/login",
+        json={"username": "admin", "password": "pilot-password", "next_path": "/"},
     )
+    assert response.status_code == 200
+    return {"X-CSRF-Token": response.json()["csrf_token"]}

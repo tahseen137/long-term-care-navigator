@@ -1,183 +1,258 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 
-TechnologyType = Literal["solar", "storage", "solar_storage", "wind"]
-PermittingComplexity = Literal["low", "medium", "high"]
-SiteControlStatus = Literal["none", "optioned", "secured"]
-LandUseConflict = Literal["low", "medium", "high"]
-ReadinessTier = Literal["strong", "watchlist", "high_risk"]
-UserRole = Literal["admin", "analyst", "viewer"]
-
-
-class RegionReference(BaseModel):
-    region: str
-    typical_queue_months: int
-    typical_upgrade_cost_musd: float
-    permitting_friction: int = Field(..., ge=0, le=100)
-
-
-class RegionReferenceResponse(BaseModel):
-    regions: list[RegionReference]
-
-
-class SiteBase(BaseModel):
-    name: str = Field(..., min_length=2, max_length=100)
-    region: Literal["PJM", "MISO", "ERCOT", "CAISO", "SPP"]
-    state: str = Field(..., min_length=2, max_length=2)
-    technology: TechnologyType
-    acreage: float = Field(..., gt=0)
-    distance_to_substation_km: float = Field(..., ge=0)
-    queue_wait_months: int = Field(..., ge=0)
-    estimated_upgrade_cost_musd: float = Field(..., ge=0)
-    transmission_voltage_kv: int = Field(..., ge=0)
-    environmental_sensitivity: int = Field(..., ge=0, le=100)
-    community_support: int = Field(..., ge=0, le=100)
-    permitting_complexity: PermittingComplexity
-    site_control: SiteControlStatus
-    land_use_conflict: LandUseConflict
-    notes: str = Field(default="", max_length=2000)
-
-
-class SiteInput(SiteBase):
-    notes: str = Field(default="", exclude=True)
+UserRole = Literal["admin", "navigator", "caregiver", "viewer"]
+CareCaseStatus = Literal["active", "on_hold", "closed"]
+CareLevel = Literal["low_support", "moderate", "high_touch", "memory_support"]
+LivingSetting = Literal["at_home", "with_family", "assisted_living", "skilled_nursing"]
+TaskCategory = Literal["care_coordination", "benefits", "medication", "transportation", "home_safety", "legal", "wellbeing"]
+TaskPriority = Literal["low", "medium", "high", "urgent"]
+TaskStatus = Literal["todo", "in_progress", "blocked", "done"]
+AppointmentStatus = Literal["scheduled", "completed", "cancelled", "follow_up_needed"]
+AdherenceRisk = Literal["low", "medium", "high"]
+PreferredContactMethod = Literal["phone", "text", "email"]
+GuidanceRiskLevel = Literal["stable", "watch", "urgent"]
 
 
 class ScoreBreakdown(BaseModel):
-    interconnection: float
-    permitting: float
-    development: float
-    community: float
+    caregiver_burden: float
+    care_continuity: float
+    medication_readiness: float
 
 
-class SiteAssessment(BaseModel):
-    site_name: str
-    overall_score: float
-    readiness_tier: ReadinessTier
+class GuidanceSummary(BaseModel):
+    risk_level: GuidanceRiskLevel
     score_breakdown: ScoreBreakdown
-    risk_flags: list[str]
-    strengths: list[str]
-    next_actions: list[str]
+    executive_summary: str
+    alert_flags: list[str]
+    recommended_actions: list[str]
+    care_plan_markdown: str
 
 
-class RankedAssessment(SiteAssessment):
-    rank: int
-    recommended_for_next_stage: bool
-
-
-class ProjectCreate(BaseModel):
-    name: str = Field(..., min_length=3, max_length=120)
-    developer: str = Field(..., min_length=2, max_length=120)
-    status: Literal["draft", "screening", "ready", "archived"] = "draft"
-    technology_focus: TechnologyType = "solar_storage"
-    target_cod_year: int = Field(..., ge=2026, le=2045)
+class CareCaseBase(BaseModel):
+    title: str = Field(..., min_length=3, max_length=140)
+    care_recipient_name: str = Field(..., min_length=2, max_length=120)
+    care_recipient_age: int = Field(..., ge=18, le=120)
+    primary_contact_name: str = Field(..., min_length=2, max_length=120)
+    primary_contact_email: str | None = Field(default=None, max_length=160)
+    primary_contact_phone: str = Field(default="", max_length=40)
+    status: CareCaseStatus = "active"
+    care_level: CareLevel = "moderate"
+    living_setting: LivingSetting = "at_home"
+    city: str = Field(default="", max_length=80)
+    state_province: str = Field(default="", max_length=40)
+    conditions_summary: str = Field(default="", max_length=4000)
+    goals: str = Field(default="", max_length=4000)
     notes: str = Field(default="", max_length=4000)
 
 
-class ProjectUpdate(BaseModel):
-    name: str | None = Field(default=None, min_length=3, max_length=120)
-    developer: str | None = Field(default=None, min_length=2, max_length=120)
-    status: Literal["draft", "screening", "ready", "archived"] | None = None
-    technology_focus: TechnologyType | None = None
-    target_cod_year: int | None = Field(default=None, ge=2026, le=2045)
-    notes: str | None = Field(default=None, max_length=4000)
-
-
-class SiteCreate(SiteBase):
+class CareCaseCreate(CareCaseBase):
     pass
 
 
-class SiteUpdate(BaseModel):
-    name: str | None = Field(default=None, min_length=2, max_length=100)
-    region: Literal["PJM", "MISO", "ERCOT", "CAISO", "SPP"] | None = None
-    state: str | None = Field(default=None, min_length=2, max_length=2)
-    technology: TechnologyType | None = None
-    acreage: float | None = Field(default=None, gt=0)
-    distance_to_substation_km: float | None = Field(default=None, ge=0)
-    queue_wait_months: int | None = Field(default=None, ge=0)
-    estimated_upgrade_cost_musd: float | None = Field(default=None, ge=0)
-    transmission_voltage_kv: int | None = Field(default=None, ge=0)
-    environmental_sensitivity: int | None = Field(default=None, ge=0, le=100)
-    community_support: int | None = Field(default=None, ge=0, le=100)
-    permitting_complexity: PermittingComplexity | None = None
-    site_control: SiteControlStatus | None = None
-    land_use_conflict: LandUseConflict | None = None
+class CareCaseUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=3, max_length=140)
+    care_recipient_name: str | None = Field(default=None, min_length=2, max_length=120)
+    care_recipient_age: int | None = Field(default=None, ge=18, le=120)
+    primary_contact_name: str | None = Field(default=None, min_length=2, max_length=120)
+    primary_contact_email: str | None = Field(default=None, max_length=160)
+    primary_contact_phone: str | None = Field(default=None, max_length=40)
+    status: CareCaseStatus | None = None
+    care_level: CareLevel | None = None
+    living_setting: LivingSetting | None = None
+    city: str | None = Field(default=None, max_length=80)
+    state_province: str | None = Field(default=None, max_length=40)
+    conditions_summary: str | None = Field(default=None, max_length=4000)
+    goals: str | None = Field(default=None, max_length=4000)
+    notes: str | None = Field(default=None, max_length=4000)
+
+
+class SupportMemberBase(BaseModel):
+    name: str = Field(..., min_length=2, max_length=120)
+    relationship: str = Field(default="", max_length=80)
+    support_role: str = Field(..., min_length=2, max_length=80)
+    email: str | None = Field(default=None, max_length=160)
+    phone: str = Field(default="", max_length=40)
+    preferred_contact_method: PreferredContactMethod = "phone"
+    notes: str = Field(default="", max_length=2000)
+
+
+class SupportMemberCreate(SupportMemberBase):
+    pass
+
+
+class SupportMemberUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    relationship: str | None = Field(default=None, max_length=80)
+    support_role: str | None = Field(default=None, min_length=2, max_length=80)
+    email: str | None = Field(default=None, max_length=160)
+    phone: str | None = Field(default=None, max_length=40)
+    preferred_contact_method: PreferredContactMethod | None = None
     notes: str | None = Field(default=None, max_length=2000)
 
 
-class SiteRead(SiteBase):
+class SupportMemberRead(SupportMemberBase):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
-    project_id: str
+    care_case_id: str
     created_at: datetime
     updated_at: datetime
 
 
-class AnalysisSiteResultRead(BaseModel):
+class CareTaskBase(BaseModel):
+    title: str = Field(..., min_length=3, max_length=160)
+    category: TaskCategory = "care_coordination"
+    priority: TaskPriority = "medium"
+    status: TaskStatus = "todo"
+    owner_name: str = Field(default="", max_length=120)
+    due_at: datetime | None = None
+    notes: str = Field(default="", max_length=2000)
+
+
+class CareTaskCreate(CareTaskBase):
+    pass
+
+
+class CareTaskUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=3, max_length=160)
+    category: TaskCategory | None = None
+    priority: TaskPriority | None = None
+    status: TaskStatus | None = None
+    owner_name: str | None = Field(default=None, max_length=120)
+    due_at: datetime | None = None
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class CareTaskRead(CareTaskBase):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
-    site_id: str
-    site_name: str
-    overall_score: float
-    readiness_tier: str
-    rank: int
-    recommended_for_next_stage: bool
-    interconnection_score: float
-    permitting_score: float
-    development_score: float
-    community_score: float
-    risk_flags: list[str]
-    strengths: list[str]
-    next_actions: list[str]
+    care_case_id: str
+    created_at: datetime
+    updated_at: datetime
 
 
-class AnalysisRunRead(BaseModel):
+class AppointmentBase(BaseModel):
+    title: str = Field(..., min_length=3, max_length=160)
+    provider_name: str = Field(default="", max_length=120)
+    specialty: str = Field(default="", max_length=80)
+    scheduled_for: datetime
+    location: str = Field(default="", max_length=160)
+    status: AppointmentStatus = "scheduled"
+    follow_up_required: bool = False
+    prep_notes: str = Field(default="", max_length=2000)
+    follow_up_notes: str = Field(default="", max_length=2000)
+
+
+class AppointmentCreate(AppointmentBase):
+    pass
+
+
+class AppointmentUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=3, max_length=160)
+    provider_name: str | None = Field(default=None, max_length=120)
+    specialty: str | None = Field(default=None, max_length=80)
+    scheduled_for: datetime | None = None
+    location: str | None = Field(default=None, max_length=160)
+    status: AppointmentStatus | None = None
+    follow_up_required: bool | None = None
+    prep_notes: str | None = Field(default=None, max_length=2000)
+    follow_up_notes: str | None = Field(default=None, max_length=2000)
+
+
+class AppointmentRead(AppointmentBase):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
-    top_pick_site_id: str | None
-    top_pick_site_name: str | None
+    care_case_id: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class MedicationBase(BaseModel):
+    name: str = Field(..., min_length=2, max_length=120)
+    dosage: str = Field(..., min_length=1, max_length=80)
+    schedule: str = Field(..., min_length=1, max_length=120)
+    prescribed_for: str = Field(default="", max_length=160)
+    pharmacy: str = Field(default="", max_length=120)
+    refill_due_date: date | None = None
+    adherence_risk: AdherenceRisk = "low"
+    notes: str = Field(default="", max_length=2000)
+
+
+class MedicationCreate(MedicationBase):
+    pass
+
+
+class MedicationUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    dosage: str | None = Field(default=None, min_length=1, max_length=80)
+    schedule: str | None = Field(default=None, min_length=1, max_length=120)
+    prescribed_for: str | None = Field(default=None, max_length=160)
+    pharmacy: str | None = Field(default=None, max_length=120)
+    refill_due_date: date | None = None
+    adherence_risk: AdherenceRisk | None = None
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class MedicationRead(MedicationBase):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    care_case_id: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class GuidanceRunRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    risk_level: GuidanceRiskLevel
+    caregiver_burden_score: float
+    care_continuity_score: float
+    medication_readiness_score: float
     executive_summary: str
-    memo_markdown: str
-    gating_risks: list[str]
-    portfolio_recommendation: str
+    recommended_actions: list[str]
+    alert_flags: list[str]
+    care_plan_markdown: str
     created_at: datetime
-    results: list[AnalysisSiteResultRead]
 
 
-class ProjectSummary(BaseModel):
+class CareCaseSummary(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
-    name: str
-    developer: str
+    title: str
+    care_recipient_name: str
     status: str
-    technology_focus: str
-    target_cod_year: int
+    care_level: str
+    living_setting: str
+    city: str
+    state_province: str
     created_at: datetime
     updated_at: datetime
-    site_count: int
-    latest_analysis_at: datetime | None
+    open_task_count: int
+    next_appointment_at: datetime | None
+    latest_guidance_risk_level: str | None
+    latest_guidance_at: datetime | None
 
 
-class ProjectRead(BaseModel):
+class CareCaseRead(CareCaseBase):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
-    name: str
-    developer: str
-    status: str
-    technology_focus: str
-    target_cod_year: int
-    notes: str
     created_at: datetime
     updated_at: datetime
-    sites: list[SiteRead]
-    analysis_runs: list[AnalysisRunRead]
+    support_members: list[SupportMemberRead]
+    tasks: list[CareTaskRead]
+    appointments: list[AppointmentRead]
+    medications: list[MedicationRead]
+    guidance_runs: list[GuidanceRunRead]
 
 
 class SessionLoginRequest(BaseModel):
@@ -207,7 +282,7 @@ class UserRead(CurrentUserResponse):
 class UserCreateRequest(BaseModel):
     username: str = Field(..., min_length=3, max_length=50, pattern=r"^[a-zA-Z0-9._-]+$")
     full_name: str = Field(default="", max_length=120)
-    role: UserRole = "analyst"
+    role: UserRole = "navigator"
     password: str = Field(..., min_length=8, max_length=200)
     is_active: bool = True
 
@@ -233,16 +308,16 @@ class SessionStatusResponse(BaseModel):
     permissions: PermissionSummary = PermissionSummary(can_write=True, can_manage_users=False)
 
 
-class SiteBulkImportRequest(BaseModel):
+class CareCaseBulkImportRequest(BaseModel):
     csv_content: str = Field(..., min_length=1, max_length=500_000)
 
 
-class SiteBulkImportResponse(BaseModel):
+class CareCaseBulkImportResponse(BaseModel):
     created_count: int
     skipped_blank_rows: int
     error_count: int
     errors: list[str]
-    sites: list[SiteRead]
+    care_cases: list[CareCaseRead]
 
 
 class ActivityEventRead(BaseModel):
@@ -254,35 +329,7 @@ class ActivityEventRead(BaseModel):
     action: str
     entity_type: str
     entity_id: str | None
-    project_id: str | None
+    care_case_id: str | None
     description: str
     details: dict[str, object]
     created_at: datetime
-
-
-class ComparisonRequest(BaseModel):
-    portfolio_name: str = Field(..., min_length=3, max_length=120)
-    sites: list[SiteInput] = Field(..., min_length=1, max_length=10)
-
-
-class ComparisonResponse(BaseModel):
-    portfolio_name: str
-    top_pick: str
-    rankings: list[RankedAssessment]
-    gating_risks: list[str]
-    portfolio_recommendation: str
-
-
-class InvestmentMemoRequest(BaseModel):
-    project_name: str = Field(..., min_length=3, max_length=120)
-    target_cod_year: int = Field(..., ge=2026, le=2040)
-    sites: list[SiteInput] = Field(..., min_length=1, max_length=5)
-
-
-class InvestmentMemoResponse(BaseModel):
-    project_name: str
-    recommended_site: str
-    executive_summary: str
-    diligence_priorities: list[str]
-    memo_markdown: str
-
