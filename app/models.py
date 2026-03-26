@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from uuid import uuid4
 
-from sqlalchemy import DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship as orm_relationship
 from sqlalchemy.types import JSON
 
 from app.db import Base
@@ -30,13 +30,13 @@ class User(TimestampMixin, Base):
     username: Mapped[str] = mapped_column(String(50), nullable=False)
     full_name: Mapped[str] = mapped_column(String(120), default="", nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
-    role: Mapped[str] = mapped_column(String(16), default="analyst", nullable=False)
-    is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
+    role: Mapped[str] = mapped_column(String(16), default="navigator", nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     failed_login_attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
-    activity_events: Mapped[list["ActivityEvent"]] = relationship(back_populates="actor")
+    activity_events: Mapped[list["ActivityEvent"]] = orm_relationship(back_populates="actor")
 
 
 class ActivityEvent(Base):
@@ -45,6 +45,7 @@ class ActivityEvent(Base):
         Index("ix_activity_events_created_at", "created_at"),
         Index("ix_activity_events_actor_user_id", "actor_user_id"),
         Index("ix_activity_events_action", "action"),
+        Index("ix_activity_events_care_case_id", "care_case_id"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -53,110 +54,158 @@ class ActivityEvent(Base):
     action: Mapped[str] = mapped_column(String(64), nullable=False)
     entity_type: Mapped[str] = mapped_column(String(32), nullable=False)
     entity_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
-    project_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    care_case_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     description: Mapped[str] = mapped_column(Text, nullable=False)
     details: Mapped[dict[str, object]] = mapped_column(JSON, default=dict, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_timestamp)
 
-    actor: Mapped[User | None] = relationship(back_populates="activity_events")
+    actor: Mapped[User | None] = orm_relationship(back_populates="activity_events")
 
 
-class Project(TimestampMixin, Base):
-    __tablename__ = "projects"
+class CareCase(TimestampMixin, Base):
+    __tablename__ = "care_cases"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    name: Mapped[str] = mapped_column(String(120), nullable=False)
-    developer: Mapped[str] = mapped_column(String(120), nullable=False)
-    status: Mapped[str] = mapped_column(String(32), default="draft", nullable=False)
-    technology_focus: Mapped[str] = mapped_column(String(32), default="solar_storage", nullable=False)
-    target_cod_year: Mapped[int] = mapped_column(Integer, nullable=False)
+    title: Mapped[str] = mapped_column(String(140), nullable=False)
+    care_recipient_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    care_recipient_age: Mapped[int] = mapped_column(Integer, nullable=False)
+    primary_contact_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    primary_contact_email: Mapped[str] = mapped_column(String(160), default="", nullable=False)
+    primary_contact_phone: Mapped[str] = mapped_column(String(40), default="", nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
+    care_level: Mapped[str] = mapped_column(String(24), default="moderate", nullable=False)
+    living_setting: Mapped[str] = mapped_column(String(24), default="at_home", nullable=False)
+    city: Mapped[str] = mapped_column(String(80), default="", nullable=False)
+    state_province: Mapped[str] = mapped_column(String(40), default="", nullable=False)
+    conditions_summary: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    goals: Mapped[str] = mapped_column(Text, default="", nullable=False)
     notes: Mapped[str] = mapped_column(Text, default="", nullable=False)
 
-    sites: Mapped[list["Site"]] = relationship(
-        back_populates="project",
+    support_members: Mapped[list["SupportMember"]] = orm_relationship(
+        back_populates="care_case",
         cascade="all, delete-orphan",
-        order_by="Site.created_at",
+        order_by="SupportMember.created_at",
     )
-    analysis_runs: Mapped[list["AnalysisRun"]] = relationship(
-        back_populates="project",
+    tasks: Mapped[list["CareTask"]] = orm_relationship(
+        back_populates="care_case",
         cascade="all, delete-orphan",
-        order_by="desc(AnalysisRun.created_at)",
+        order_by="CareTask.created_at",
+    )
+    appointments: Mapped[list["Appointment"]] = orm_relationship(
+        back_populates="care_case",
+        cascade="all, delete-orphan",
+        order_by="Appointment.scheduled_for",
+    )
+    medications: Mapped[list["Medication"]] = orm_relationship(
+        back_populates="care_case",
+        cascade="all, delete-orphan",
+        order_by="Medication.created_at",
+    )
+    guidance_runs: Mapped[list["GuidanceRun"]] = orm_relationship(
+        back_populates="care_case",
+        cascade="all, delete-orphan",
+        order_by="desc(GuidanceRun.created_at)",
     )
 
 
-class Site(TimestampMixin, Base):
-    __tablename__ = "sites"
+class SupportMember(TimestampMixin, Base):
+    __tablename__ = "support_members"
     __table_args__ = (
-        UniqueConstraint("project_id", "name", name="uq_sites_project_name"),
-        Index("ix_sites_project_id", "project_id"),
+        Index("ix_support_members_care_case_id", "care_case_id"),
+        UniqueConstraint("care_case_id", "name", "support_role", name="uq_support_member_identity"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
-    name: Mapped[str] = mapped_column(String(100), nullable=False)
-    region: Mapped[str] = mapped_column(String(16), nullable=False)
-    state: Mapped[str] = mapped_column(String(2), nullable=False)
-    technology: Mapped[str] = mapped_column(String(32), nullable=False)
-    acreage: Mapped[float] = mapped_column(Float, nullable=False)
-    distance_to_substation_km: Mapped[float] = mapped_column(Float, nullable=False)
-    queue_wait_months: Mapped[int] = mapped_column(Integer, nullable=False)
-    estimated_upgrade_cost_musd: Mapped[float] = mapped_column(Float, nullable=False)
-    transmission_voltage_kv: Mapped[int] = mapped_column(Integer, nullable=False)
-    environmental_sensitivity: Mapped[int] = mapped_column(Integer, nullable=False)
-    community_support: Mapped[int] = mapped_column(Integer, nullable=False)
-    permitting_complexity: Mapped[str] = mapped_column(String(16), nullable=False)
-    site_control: Mapped[str] = mapped_column(String(16), nullable=False)
-    land_use_conflict: Mapped[str] = mapped_column(String(16), nullable=False)
+    care_case_id: Mapped[str] = mapped_column(ForeignKey("care_cases.id", ondelete="CASCADE"), nullable=False)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    relationship: Mapped[str] = mapped_column(String(80), default="", nullable=False)
+    support_role: Mapped[str] = mapped_column(String(80), nullable=False)
+    email: Mapped[str] = mapped_column(String(160), default="", nullable=False)
+    phone: Mapped[str] = mapped_column(String(40), default="", nullable=False)
+    preferred_contact_method: Mapped[str] = mapped_column(String(16), default="phone", nullable=False)
     notes: Mapped[str] = mapped_column(Text, default="", nullable=False)
 
-    project: Mapped[Project] = relationship(back_populates="sites")
-    analysis_results: Mapped[list["AnalysisSiteResult"]] = relationship(back_populates="site")
+    care_case: Mapped[CareCase] = orm_relationship(back_populates="support_members")
 
 
-class AnalysisRun(Base):
-    __tablename__ = "analysis_runs"
-    __table_args__ = (Index("ix_analysis_runs_project_id", "project_id"),)
+class CareTask(TimestampMixin, Base):
+    __tablename__ = "care_tasks"
+    __table_args__ = (
+        Index("ix_care_tasks_care_case_id", "care_case_id"),
+        Index("ix_care_tasks_due_at", "due_at"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
-    top_pick_site_id: Mapped[str | None] = mapped_column(ForeignKey("sites.id"), nullable=True)
-    top_pick_site_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    care_case_id: Mapped[str] = mapped_column(ForeignKey("care_cases.id", ondelete="CASCADE"), nullable=False)
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    category: Mapped[str] = mapped_column(String(24), default="care_coordination", nullable=False)
+    priority: Mapped[str] = mapped_column(String(16), default="medium", nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="todo", nullable=False)
+    owner_name: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    notes: Mapped[str] = mapped_column(Text, default="", nullable=False)
+
+    care_case: Mapped[CareCase] = orm_relationship(back_populates="tasks")
+
+
+class Appointment(TimestampMixin, Base):
+    __tablename__ = "appointments"
+    __table_args__ = (
+        Index("ix_appointments_care_case_id", "care_case_id"),
+        Index("ix_appointments_scheduled_for", "scheduled_for"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    care_case_id: Mapped[str] = mapped_column(ForeignKey("care_cases.id", ondelete="CASCADE"), nullable=False)
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    provider_name: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    specialty: Mapped[str] = mapped_column(String(80), default="", nullable=False)
+    scheduled_for: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    location: Mapped[str] = mapped_column(String(160), default="", nullable=False)
+    status: Mapped[str] = mapped_column(String(24), default="scheduled", nullable=False)
+    follow_up_required: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    prep_notes: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    follow_up_notes: Mapped[str] = mapped_column(Text, default="", nullable=False)
+
+    care_case: Mapped[CareCase] = orm_relationship(back_populates="appointments")
+
+
+class Medication(TimestampMixin, Base):
+    __tablename__ = "medications"
+    __table_args__ = (
+        Index("ix_medications_care_case_id", "care_case_id"),
+        Index("ix_medications_refill_due_date", "refill_due_date"),
+        UniqueConstraint("care_case_id", "name", "dosage", name="uq_medication_identity"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    care_case_id: Mapped[str] = mapped_column(ForeignKey("care_cases.id", ondelete="CASCADE"), nullable=False)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    dosage: Mapped[str] = mapped_column(String(80), nullable=False)
+    schedule: Mapped[str] = mapped_column(String(120), nullable=False)
+    prescribed_for: Mapped[str] = mapped_column(String(160), default="", nullable=False)
+    pharmacy: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    refill_due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    adherence_risk: Mapped[str] = mapped_column(String(16), default="low", nullable=False)
+    notes: Mapped[str] = mapped_column(Text, default="", nullable=False)
+
+    care_case: Mapped[CareCase] = orm_relationship(back_populates="medications")
+
+
+class GuidanceRun(Base):
+    __tablename__ = "guidance_runs"
+    __table_args__ = (Index("ix_guidance_runs_care_case_id", "care_case_id"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    care_case_id: Mapped[str] = mapped_column(ForeignKey("care_cases.id", ondelete="CASCADE"), nullable=False)
+    risk_level: Mapped[str] = mapped_column(String(16), nullable=False)
+    caregiver_burden_score: Mapped[float] = mapped_column(nullable=False)
+    care_continuity_score: Mapped[float] = mapped_column(nullable=False)
+    medication_readiness_score: Mapped[float] = mapped_column(nullable=False)
     executive_summary: Mapped[str] = mapped_column(Text, nullable=False)
-    memo_markdown: Mapped[str] = mapped_column(Text, nullable=False)
-    gating_risks: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
-    portfolio_recommendation: Mapped[str] = mapped_column(Text, nullable=False)
+    recommended_actions: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    alert_flags: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    care_plan_markdown: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_timestamp)
 
-    project: Mapped[Project] = relationship(back_populates="analysis_runs")
-    results: Mapped[list["AnalysisSiteResult"]] = relationship(
-        back_populates="analysis_run",
-        cascade="all, delete-orphan",
-        order_by="AnalysisSiteResult.rank",
-    )
-
-
-class AnalysisSiteResult(Base):
-    __tablename__ = "analysis_site_results"
-    __table_args__ = (
-        Index("ix_analysis_site_results_analysis_run_id", "analysis_run_id"),
-        Index("ix_analysis_site_results_site_id", "site_id"),
-    )
-
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    analysis_run_id: Mapped[str] = mapped_column(ForeignKey("analysis_runs.id", ondelete="CASCADE"), nullable=False)
-    site_id: Mapped[str] = mapped_column(ForeignKey("sites.id", ondelete="CASCADE"), nullable=False)
-    site_name: Mapped[str] = mapped_column(String(100), nullable=False)
-    overall_score: Mapped[float] = mapped_column(Float, nullable=False)
-    readiness_tier: Mapped[str] = mapped_column(String(16), nullable=False)
-    rank: Mapped[int] = mapped_column(Integer, nullable=False)
-    recommended_for_next_stage: Mapped[bool] = mapped_column(nullable=False)
-    interconnection_score: Mapped[float] = mapped_column(Float, nullable=False)
-    permitting_score: Mapped[float] = mapped_column(Float, nullable=False)
-    development_score: Mapped[float] = mapped_column(Float, nullable=False)
-    community_score: Mapped[float] = mapped_column(Float, nullable=False)
-    risk_flags: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
-    strengths: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
-    next_actions: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
-
-    analysis_run: Mapped[AnalysisRun] = relationship(back_populates="results")
-    site: Mapped[Site] = relationship(back_populates="analysis_results")
+    care_case: Mapped[CareCase] = orm_relationship(back_populates="guidance_runs")

@@ -1,99 +1,84 @@
 from __future__ import annotations
 
-from app.schemas import (
-    ComparisonRequest,
-    ComparisonResponse,
-    InvestmentMemoRequest,
-    InvestmentMemoResponse,
-    RankedAssessment,
-)
-from app.scoring import assess_site
+from datetime import UTC, datetime
+
+from app.models import Appointment, CareCase, CareTask, Medication
+from app.schemas import GuidanceSummary
 
 
-def compare_sites(payload: ComparisonRequest) -> ComparisonResponse:
-    assessments = [assess_site(site) for site in payload.sites]
-    ordered = sorted(assessments, key=lambda item: item.overall_score, reverse=True)
-
-    rankings = [
-        RankedAssessment(
-            **assessment.model_dump(),
-            rank=index + 1,
-            recommended_for_next_stage=index == 0,
-        )
-        for index, assessment in enumerate(ordered)
-    ]
-
-    gating_risks = []
-    for assessment in ordered:
-        gating_risks.extend(assessment.risk_flags[:2])
-
-    top_pick = rankings[0].site_name
-    if len(rankings) == 1:
-        recommendation = (
-            f"Advance {top_pick} into deeper interconnection and permitting diligence. "
-            "No backup site is currently in the portfolio, so maintain an active pipeline until the next screen is complete."
-        )
-    else:
-        recommendation = (
-            f"Advance {top_pick} into deeper interconnection and permitting diligence first. "
-            f"Hold the remaining {len(rankings) - 1} site(s) as backups until upgrade costs and schedule risk are refined."
-        )
-
-    return ComparisonResponse(
-        portfolio_name=payload.portfolio_name,
-        top_pick=top_pick,
-        rankings=rankings,
-        gating_risks=list(dict.fromkeys(gating_risks))[:5],
-        portfolio_recommendation=recommendation,
-    )
+def _format_datetime(value: datetime | None) -> str:
+    if value is None:
+        return "Not scheduled"
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=UTC)
+    return value.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
 
 
-def generate_investment_memo(payload: InvestmentMemoRequest) -> InvestmentMemoResponse:
-    comparison = compare_sites(
-        ComparisonRequest(
-            portfolio_name=payload.project_name,
-            sites=payload.sites,
-        )
-    )
-    winning_site = comparison.rankings[0]
-    diligence_priorities = list(dict.fromkeys(winning_site.next_actions + comparison.gating_risks))[:6]
-    risk_lines = [f"- {risk}" for risk in comparison.gating_risks]
-    if not risk_lines:
-        risk_lines = ["- No material gating risks were flagged in the first-pass screen."]
+def _format_task_line(task: CareTask) -> str:
+    return f"- {task.title} [{task.status}] owner: {task.owner_name or 'Unassigned'} due: {_format_datetime(task.due_at)}"
 
-    memo_markdown = "\n".join(
+
+def _format_appointment_line(appointment: Appointment) -> str:
+    provider = appointment.provider_name or "TBD provider"
+    specialty = f" ({appointment.specialty})" if appointment.specialty else ""
+    return f"- {appointment.title} with {provider}{specialty} on {_format_datetime(appointment.scheduled_for)} [{appointment.status}]"
+
+
+def _format_medication_line(medication: Medication) -> str:
+    refill = medication.refill_due_date.isoformat() if medication.refill_due_date else "No refill date"
+    return f"- {medication.name} {medication.dosage} | {medication.schedule} | refill: {refill} | adherence risk: {medication.adherence_risk}"
+
+
+def generate_care_plan_markdown(care_case: CareCase, guidance: GuidanceSummary) -> str:
+    support_lines = [
+        f"- {member.name} | {member.support_role} | {member.relationship or 'support contact'} | {member.preferred_contact_method}"
+        for member in care_case.support_members
+    ] or ["- No support contacts captured yet."]
+
+    task_lines = [_format_task_line(task) for task in care_case.tasks] or ["- No tasks captured yet."]
+    appointment_lines = [_format_appointment_line(item) for item in care_case.appointments] or ["- No appointments captured yet."]
+    medication_lines = [_format_medication_line(item) for item in care_case.medications] or ["- No medications captured yet."]
+
+    actions = [f"- {action}" for action in guidance.recommended_actions] or ["- No actions recommended yet."]
+    alerts = [f"- {flag}" for flag in guidance.alert_flags] or ["- No active alerts."]
+
+    return "\n".join(
         [
-            f"# {payload.project_name} Interconnection Readiness Memo",
+            f"# {care_case.title}",
             "",
-            f"## Recommended Site",
-            f"- {winning_site.site_name}",
-            f"- Score: {winning_site.overall_score}",
-            f"- Tier: {winning_site.readiness_tier}",
+            f"Care recipient: {care_case.care_recipient_name} ({care_case.care_recipient_age})",
+            f"Primary contact: {care_case.primary_contact_name} | {care_case.primary_contact_email or 'No email'} | {care_case.primary_contact_phone or 'No phone'}",
+            f"Status: {care_case.status} | Care level: {care_case.care_level} | Living setting: {care_case.living_setting}",
+            f"Location: {', '.join(value for value in [care_case.city, care_case.state_province] if value) or 'Not provided'}",
             "",
-            "## Why This Site Leads",
-            *[f"- {strength}" for strength in winning_site.strengths[:4]],
+            "## Executive summary",
+            guidance.executive_summary,
             "",
-            "## Key Risks To Resolve",
-            *risk_lines,
+            "## Alert flags",
+            *alerts,
             "",
-            "## Diligence Priorities",
-            *[f"- {item}" for item in diligence_priorities],
+            "## Recommended next actions",
+            *actions,
             "",
-            f"## Target COD",
-            f"- {payload.target_cod_year}",
+            "## Goals",
+            care_case.goals or "No goals captured yet.",
+            "",
+            "## Conditions summary",
+            care_case.conditions_summary or "No condition summary captured yet.",
+            "",
+            "## Support team",
+            *support_lines,
+            "",
+            "## Tasks",
+            *task_lines,
+            "",
+            "## Appointments",
+            *appointment_lines,
+            "",
+            "## Medications",
+            *medication_lines,
+            "",
+            "## Notes",
+            care_case.notes or "No notes captured yet.",
         ]
-    )
-
-    summary = (
-        f"{winning_site.site_name} is the strongest first-pass candidate for {payload.project_name} "
-        f"because it offers the best combined interconnection, permitting, and development-readiness profile "
-        f"for a {payload.target_cod_year} target COD."
-    )
-
-    return InvestmentMemoResponse(
-        project_name=payload.project_name,
-        recommended_site=winning_site.site_name,
-        executive_summary=summary,
-        diligence_priorities=diligence_priorities,
-        memo_markdown=memo_markdown,
     )

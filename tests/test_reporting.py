@@ -1,59 +1,37 @@
-from fastapi.testclient import TestClient
+from app.models import CareCase
+from app.reporting import generate_care_plan_markdown
+from app.schemas import GuidanceSummary, ScoreBreakdown
 
 
-def _site_payload(name: str, region: str, wait_months: int, upgrade_cost: float) -> dict[str, object]:
-    return {
-        "name": name,
-        "region": region,
-        "state": "TX" if region == "ERCOT" else "IL",
-        "technology": "solar_storage",
-        "acreage": 550,
-        "distance_to_substation_km": 3.0,
-        "queue_wait_months": wait_months,
-        "estimated_upgrade_cost_musd": upgrade_cost,
-        "transmission_voltage_kv": 138,
-        "environmental_sensitivity": 20,
-        "community_support": 76,
-        "permitting_complexity": "low" if region == "ERCOT" else "medium",
-        "site_control": "secured",
-        "land_use_conflict": "low",
-    }
-
-
-def test_compare_endpoint_ranks_sites_and_marks_top_pick(client: TestClient) -> None:
-    response = client.post(
-        "/api/sites/compare",
-        json={
-            "portfolio_name": "Southwest Solar Pipeline",
-            "sites": [
-                _site_payload("Alpha Site", "ERCOT", 12, 7.0),
-                _site_payload("Beta Site", "PJM", 48, 24.0),
-            ],
-        },
+def test_generate_care_plan_markdown_contains_sections() -> None:
+    care_case = CareCase(
+        title="Ng Family",
+        care_recipient_name="Helen Ng",
+        care_recipient_age=76,
+        primary_contact_name="Daniel Ng",
+        primary_contact_email="daniel@example.com",
+        primary_contact_phone="555-7777",
+        status="active",
+        care_level="moderate",
+        living_setting="with_family",
+        city="Toronto",
+        state_province="ON",
+        conditions_summary="Post-surgery recovery.",
+        goals="Keep wound checks and medications organized.",
+        notes="Needs transportation help.",
+    )
+    guidance = GuidanceSummary(
+        risk_level="watch",
+        score_breakdown=ScoreBreakdown(caregiver_burden=58, care_continuity=81, medication_readiness=76),
+        executive_summary="A moderate support load is emerging.",
+        alert_flags=["Two tasks are overdue."],
+        recommended_actions=["Confirm transport for the next visit."],
+        care_plan_markdown="",
     )
 
-    assert response.status_code == 200
-    body = response.json()
-    assert body["top_pick"] == "Alpha Site"
-    assert body["rankings"][0]["recommended_for_next_stage"] is True
-    assert body["rankings"][1]["rank"] == 2
+    markdown = generate_care_plan_markdown(care_case, guidance)
 
-
-def test_memo_endpoint_returns_markdown_and_priorities(client: TestClient) -> None:
-    response = client.post(
-        "/api/reports/interconnection-memo",
-        json={
-            "project_name": "High Plains Portfolio",
-            "target_cod_year": 2029,
-            "sites": [
-                _site_payload("Delta Site", "ERCOT", 11, 6.5),
-                _site_payload("Gamma Site", "MISO", 31, 17.5),
-            ],
-        },
-    )
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["recommended_site"] == "Delta Site"
-    assert "Interconnection Readiness Memo" in body["memo_markdown"]
-    assert len(body["diligence_priorities"]) >= 1
+    assert "# Ng Family" in markdown
+    assert "## Support team" in markdown
+    assert "## Recommended next actions" in markdown
+    assert "Confirm transport for the next visit." in markdown
