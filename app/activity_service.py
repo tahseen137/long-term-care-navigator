@@ -20,7 +20,7 @@ def record_activity(
     actor_user: User | None = None,
     actor_username: str | None = None,
     entity_id: str | None = None,
-    project_id: str | None = None,
+    care_case_id: str | None = None,
     details: dict[str, object] | None = None,
 ) -> ActivityEvent:
     event = ActivityEvent(
@@ -29,7 +29,7 @@ def record_activity(
         action=action,
         entity_type=entity_type,
         entity_id=entity_id,
-        project_id=project_id,
+        care_case_id=care_case_id,
         description=description,
         details=details or {},
     )

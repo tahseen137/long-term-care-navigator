@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Grid Interconnection Copilot</title>
+    <title>AI Long-Term Care Navigator</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -23,11 +23,11 @@
     <main class="shell">
       <section class="hero panel">
         <div>
-          <p class="eyebrow">Production Candidate Workspace</p>
-          <h1>Screen, save, and rank renewable development opportunities.</h1>
+          <p class="eyebrow">Production Care Coordination Workspace</p>
+          <h1>AI Long-Term Care Navigator</h1>
           <p class="lede">
-            Build persistent project portfolios, attach candidate sites, run interconnection
-            analysis, and hand investors a memo they can review immediately.
+            Care coordination workspace for families and navigators managing appointments,
+            medication readiness, support contacts, and next-step planning in one place.
           </p>
         </div>
         <div class="hero-actions">
@@ -41,14 +41,13 @@
               {% endif %}
             </span>
           </div>
-          <button id="load-demo" class="ghost">Load demo project</button>
           <button id="refresh-workspace" class="primary">Refresh workspace</button>
           {% if auth_required %}
           <button id="logout" class="ghost danger">Log out</button>
           {% endif %}
           <div class="hero-status">
-            <span class="pill">Render live</span>
-            <span class="muted-text">Saved projects and analysis runs are now persistent.</span>
+            <span class="pill">Ready for pilot users</span>
+            <span class="muted-text">Persistent care cases, guidance runs, exports, and team access are live.</span>
           </div>
         </div>
       </section>
@@ -57,282 +56,413 @@
         <aside class="sidebar panel">
           <div class="section-header">
             <div>
-              <p class="eyebrow">Projects</p>
-              <h2>Portfolio workspace</h2>
+              <p class="eyebrow">Cases</p>
+              <h2>Family workspace</h2>
             </div>
           </div>
-          <div id="project-list" class="project-list empty-state">No projects yet.</div>
+          <div id="case-list" class="project-list empty-state">No care cases yet.</div>
 
           <div class="divider"></div>
 
-          <form id="project-form" class="stack">
+          <form id="case-form" class="stack">
             <div class="section-header compact">
               <div>
                 <p class="eyebrow">Create</p>
-                <h3>New project</h3>
+                <h3>New care case</h3>
               </div>
             </div>
             <label>
-              Project name
-              <input name="name" type="text" required minlength="3" maxlength="120" />
+              Case title
+              <input name="title" type="text" required minlength="3" maxlength="140" />
             </label>
             <label>
-              Developer
-              <input name="developer" type="text" required minlength="2" maxlength="120" />
+              Care recipient name
+              <input name="care_recipient_name" type="text" required minlength="2" maxlength="120" />
             </label>
             <div class="field-row">
               <label>
-                Target COD
-                <input name="target_cod_year" type="number" min="2026" max="2045" value="2029" />
+                Age
+                <input name="care_recipient_age" type="number" min="18" max="120" value="78" />
               </label>
               <label>
                 Status
                 <select name="status">
-                  <option value="screening">Screening</option>
-                  <option value="draft">Draft</option>
-                  <option value="ready">Ready</option>
-                  <option value="archived">Archived</option>
+                  <option value="active">Active</option>
+                  <option value="on_hold">On hold</option>
+                  <option value="closed">Closed</option>
                 </select>
               </label>
             </div>
             <label>
-              Technology focus
-              <select name="technology_focus">
-                <option value="solar_storage">Solar + Storage</option>
-                <option value="solar">Solar</option>
-                <option value="storage">Storage</option>
-                <option value="wind">Wind</option>
-              </select>
+              Primary contact
+              <input name="primary_contact_name" type="text" required minlength="2" maxlength="120" />
+            </label>
+            <div class="field-row">
+              <label>
+                Contact email
+                <input name="primary_contact_email" type="email" maxlength="160" />
+              </label>
+              <label>
+                Contact phone
+                <input name="primary_contact_phone" type="text" maxlength="40" />
+              </label>
+            </div>
+            <div class="field-row">
+              <label>
+                Care level
+                <select name="care_level">
+                  <option value="moderate">Moderate</option>
+                  <option value="low_support">Low support</option>
+                  <option value="high_touch">High touch</option>
+                  <option value="memory_support">Memory support</option>
+                </select>
+              </label>
+              <label>
+                Living setting
+                <select name="living_setting">
+                  <option value="at_home">At home</option>
+                  <option value="with_family">With family</option>
+                  <option value="assisted_living">Assisted living</option>
+                  <option value="skilled_nursing">Skilled nursing</option>
+                </select>
+              </label>
+            </div>
+            <div class="field-row">
+              <label>
+                City
+                <input name="city" type="text" maxlength="80" value="Toronto" />
+              </label>
+              <label>
+                State / province
+                <input name="state_province" type="text" maxlength="40" value="ON" />
+              </label>
+            </div>
+            <label>
+              Conditions summary
+              <textarea name="conditions_summary" rows="3" maxlength="4000"></textarea>
+            </label>
+            <label>
+              Goals
+              <textarea name="goals" rows="3" maxlength="4000"></textarea>
             </label>
             <label>
               Notes
-              <textarea name="notes" rows="4" maxlength="4000"></textarea>
+              <textarea name="notes" rows="3" maxlength="4000"></textarea>
             </label>
-            <button type="submit" class="primary full-width">Create project</button>
+            <button type="submit" class="primary full-width">Create care case</button>
           </form>
+
+          <div class="divider"></div>
+
+          <div class="stack">
+            <div class="section-header compact">
+              <div>
+                <p class="eyebrow">Bulk intake</p>
+                <h3>Import care cases</h3>
+              </div>
+              <button id="download-template" class="ghost small" type="button">Template</button>
+            </div>
+            <label>
+              CSV file
+              <input id="case-import-file" type="file" accept=".csv,text/csv" />
+            </label>
+            <button id="import-cases" class="ghost full-width" type="button">Import CSV</button>
+            <p class="muted-text">
+              Use the case template for fast intake when a navigator is onboarding an existing caseload.
+            </p>
+          </div>
         </aside>
 
         <section class="workspace">
-          <div id="status-banner" class="status-banner muted-text">Loading projects...</div>
+          <div id="status-banner" class="status-banner muted-text">Loading care cases...</div>
 
           <div class="panel project-panel">
             <div class="project-header">
               <div>
-                <p class="eyebrow">Selected project</p>
-                <h2 id="project-name">No project selected</h2>
-                <p id="project-subtitle" class="muted-text">
-                  Create a project or load the demo data to start screening sites.
+                <p class="eyebrow">Selected case</p>
+                <h2 id="case-title">No care case selected</h2>
+                <p id="case-subtitle" class="muted-text">
+                  Create a care case to start tracking tasks, appointments, medications, and support contacts.
                 </p>
               </div>
               <div class="project-actions">
-                <button id="export-project" class="ghost" disabled>Export project JSON</button>
-                <button id="download-rankings" class="ghost" disabled>Download rankings CSV</button>
-                <button id="download-memo" class="ghost" disabled>Download memo</button>
-                <button id="run-analysis" class="primary" disabled>Run portfolio analysis</button>
-                <button id="delete-project" class="ghost danger" disabled>Delete project</button>
+                <button id="export-case" class="ghost" disabled>Export JSON</button>
+                <button id="download-timeline" class="ghost" disabled>Download timeline</button>
+                <button id="download-plan" class="ghost" disabled>Download care plan</button>
+                <button id="run-guidance" class="primary" disabled>Generate guidance</button>
+                <button id="delete-case" class="ghost danger" disabled>Delete case</button>
               </div>
             </div>
 
-            <div id="project-metrics" class="metric-grid">
+            <div id="case-metrics" class="metric-grid">
               <article class="metric-card">
-                <span class="metric-label">Sites</span>
-                <strong id="metric-sites">0</strong>
+                <span class="metric-label">Open tasks</span>
+                <strong id="metric-open-tasks">0</strong>
               </article>
               <article class="metric-card">
-                <span class="metric-label">Status</span>
-                <strong id="metric-status">Draft</strong>
+                <span class="metric-label">Appointments</span>
+                <strong id="metric-appointments">0</strong>
               </article>
               <article class="metric-card">
-                <span class="metric-label">Target COD</span>
-                <strong id="metric-cod">-</strong>
+                <span class="metric-label">Medications</span>
+                <strong id="metric-medications">0</strong>
               </article>
               <article class="metric-card">
-                <span class="metric-label">Top pick</span>
-                <strong id="metric-top-pick">-</strong>
+                <span class="metric-label">Risk level</span>
+                <strong id="metric-risk-level">-</strong>
               </article>
             </div>
 
-            <div id="project-notes" class="project-notes muted-text">
-              Project notes will appear here.
-            </div>
+            <div id="case-notes" class="project-notes muted-text">Case details will appear here.</div>
           </div>
 
           <div class="workspace-grid">
             <div class="panel">
               <div class="section-header compact">
                 <div>
-                  <p class="eyebrow">Sites</p>
-                  <h3>Add candidate site</h3>
+                  <p class="eyebrow">Support team</p>
+                  <h3>Add support member</h3>
                 </div>
               </div>
-              <form id="site-form" class="stack disabled-stack">
+              <form id="support-form" class="stack disabled-stack">
                 <label>
-                  Site name
-                  <input name="name" type="text" required minlength="2" maxlength="100" />
+                  Name
+                  <input name="name" type="text" required minlength="2" maxlength="120" />
                 </label>
                 <div class="field-row">
                   <label>
-                    Region
-                    <select name="region">
-                      <option value="ERCOT">ERCOT</option>
-                      <option value="MISO">MISO</option>
-                      <option value="PJM">PJM</option>
-                      <option value="CAISO">CAISO</option>
-                      <option value="SPP">SPP</option>
+                    Relationship
+                    <input name="relationship" type="text" maxlength="80" />
+                  </label>
+                  <label>
+                    Role
+                    <input name="support_role" type="text" required maxlength="80" />
+                  </label>
+                </div>
+                <div class="field-row">
+                  <label>
+                    Email
+                    <input name="email" type="email" maxlength="160" />
+                  </label>
+                  <label>
+                    Phone
+                    <input name="phone" type="text" maxlength="40" />
+                  </label>
+                </div>
+                <label>
+                  Preferred contact
+                  <select name="preferred_contact_method">
+                    <option value="phone">Phone</option>
+                    <option value="text">Text</option>
+                    <option value="email">Email</option>
+                  </select>
+                </label>
+                <label>
+                  Notes
+                  <textarea name="notes" rows="2" maxlength="2000"></textarea>
+                </label>
+                <button type="submit" class="primary full-width" disabled>Add support member</button>
+              </form>
+            </div>
+
+            <div class="panel">
+              <div class="section-header compact">
+                <div>
+                  <p class="eyebrow">Tasks</p>
+                  <h3>Add coordination task</h3>
+                </div>
+              </div>
+              <form id="task-form" class="stack disabled-stack">
+                <label>
+                  Task title
+                  <input name="title" type="text" required minlength="3" maxlength="160" />
+                </label>
+                <div class="field-row">
+                  <label>
+                    Category
+                    <select name="category">
+                      <option value="care_coordination">Care coordination</option>
+                      <option value="benefits">Benefits</option>
+                      <option value="medication">Medication</option>
+                      <option value="transportation">Transportation</option>
+                      <option value="home_safety">Home safety</option>
+                      <option value="legal">Legal</option>
+                      <option value="wellbeing">Wellbeing</option>
                     </select>
                   </label>
                   <label>
-                    State
-                    <input name="state" type="text" maxlength="2" value="TX" />
-                  </label>
-                </div>
-                <div class="field-row">
-                  <label>
-                    Technology
-                    <select name="technology">
-                      <option value="solar_storage">Solar + Storage</option>
-                      <option value="solar">Solar</option>
-                      <option value="storage">Storage</option>
-                      <option value="wind">Wind</option>
+                    Priority
+                    <select name="priority">
+                      <option value="medium">Medium</option>
+                      <option value="low">Low</option>
+                      <option value="high">High</option>
+                      <option value="urgent">Urgent</option>
                     </select>
                   </label>
+                </div>
+                <div class="field-row">
                   <label>
-                    Acreage
-                    <input name="acreage" type="number" min="1" value="550" />
+                    Owner
+                    <input name="owner_name" type="text" maxlength="120" />
+                  </label>
+                  <label>
+                    Due at
+                    <input name="due_at" type="datetime-local" />
+                  </label>
+                </div>
+                <label>
+                  Notes
+                  <textarea name="notes" rows="2" maxlength="2000"></textarea>
+                </label>
+                <button type="submit" class="primary full-width" disabled>Add task</button>
+              </form>
+            </div>
+
+            <div class="panel">
+              <div class="section-header compact">
+                <div>
+                  <p class="eyebrow">Appointments</p>
+                  <h3>Schedule appointment</h3>
+                </div>
+              </div>
+              <form id="appointment-form" class="stack disabled-stack">
+                <label>
+                  Appointment title
+                  <input name="title" type="text" required minlength="3" maxlength="160" />
+                </label>
+                <div class="field-row">
+                  <label>
+                    Provider
+                    <input name="provider_name" type="text" maxlength="120" />
+                  </label>
+                  <label>
+                    Specialty
+                    <input name="specialty" type="text" maxlength="80" />
                   </label>
                 </div>
                 <div class="field-row">
                   <label>
-                    Distance to substation (km)
-                    <input name="distance_to_substation_km" type="number" step="0.1" value="3.0" />
+                    Scheduled for
+                    <input name="scheduled_for" type="datetime-local" required />
                   </label>
                   <label>
-                    Queue wait (months)
-                    <input name="queue_wait_months" type="number" min="0" value="18" />
+                    Status
+                    <select name="status">
+                      <option value="scheduled">Scheduled</option>
+                      <option value="completed">Completed</option>
+                      <option value="follow_up_needed">Follow up needed</option>
+                      <option value="cancelled">Cancelled</option>
+                    </select>
+                  </label>
+                </div>
+                <label>
+                  Location
+                  <input name="location" type="text" maxlength="160" />
+                </label>
+                <label>
+                  Prep notes
+                  <textarea name="prep_notes" rows="2" maxlength="2000"></textarea>
+                </label>
+                <button type="submit" class="primary full-width" disabled>Add appointment</button>
+              </form>
+            </div>
+
+            <div class="panel">
+              <div class="section-header compact">
+                <div>
+                  <p class="eyebrow">Medications</p>
+                  <h3>Add medication</h3>
+                </div>
+              </div>
+              <form id="medication-form" class="stack disabled-stack">
+                <label>
+                  Medication name
+                  <input name="name" type="text" required minlength="2" maxlength="120" />
+                </label>
+                <div class="field-row">
+                  <label>
+                    Dosage
+                    <input name="dosage" type="text" required maxlength="80" />
+                  </label>
+                  <label>
+                    Schedule
+                    <input name="schedule" type="text" required maxlength="120" />
                   </label>
                 </div>
                 <div class="field-row">
                   <label>
-                    Upgrade cost ($M)
-                    <input name="estimated_upgrade_cost_musd" type="number" step="0.1" value="12.0" />
+                    Prescribed for
+                    <input name="prescribed_for" type="text" maxlength="160" />
                   </label>
                   <label>
-                    Voltage (kV)
-                    <input name="transmission_voltage_kv" type="number" min="0" value="138" />
-                  </label>
-                </div>
-                <div class="field-row">
-                  <label>
-                    Environmental sensitivity
-                    <input name="environmental_sensitivity" type="number" min="0" max="100" value="20" />
-                  </label>
-                  <label>
-                    Community support
-                    <input name="community_support" type="number" min="0" max="100" value="75" />
+                    Pharmacy
+                    <input name="pharmacy" type="text" maxlength="120" />
                   </label>
                 </div>
                 <div class="field-row">
                   <label>
-                    Permitting complexity
-                    <select name="permitting_complexity">
+                    Refill due date
+                    <input name="refill_due_date" type="date" />
+                  </label>
+                  <label>
+                    Adherence risk
+                    <select name="adherence_risk">
                       <option value="low">Low</option>
                       <option value="medium">Medium</option>
                       <option value="high">High</option>
                     </select>
                   </label>
-                  <label>
-                    Site control
-                    <select name="site_control">
-                      <option value="secured">Secured</option>
-                      <option value="optioned">Optioned</option>
-                      <option value="none">None</option>
-                    </select>
-                  </label>
                 </div>
-                <label>
-                  Land use conflict
-                  <select name="land_use_conflict">
-                    <option value="low">Low</option>
-                    <option value="medium">Medium</option>
-                    <option value="high">High</option>
-                  </select>
-                </label>
                 <label>
                   Notes
-                  <textarea name="notes" rows="3" maxlength="2000"></textarea>
+                  <textarea name="notes" rows="2" maxlength="2000"></textarea>
                 </label>
-                <button type="submit" class="primary full-width" disabled>Add site</button>
+                <button type="submit" class="primary full-width" disabled>Add medication</button>
               </form>
+            </div>
+          </div>
 
+          <div class="results-grid">
+            <div class="panel">
+              <div class="section-header compact">
+                <div>
+                  <p class="eyebrow">Case snapshot</p>
+                  <h3>Team, tasks, appointments, and medications</h3>
+                </div>
+              </div>
+              <div id="support-list" class="site-list empty-state">Select a care case to view support contacts.</div>
               <div class="divider"></div>
-
-              <div class="stack">
-                <div class="section-header compact">
-                  <div>
-                    <p class="eyebrow">Bulk intake</p>
-                    <h3>Import sites from CSV</h3>
-                  </div>
-                  <button id="download-template" class="ghost small" type="button">Download template</button>
-                </div>
-                <label>
-                  CSV file
-                  <input id="site-import-file" type="file" accept=".csv,text/csv" />
-                </label>
-                <button id="import-sites" class="ghost full-width" type="button" disabled>Import CSV</button>
-                <p class="muted-text">
-                  Use the template to bulk load site pipelines from spreadsheets without re-entering every screening field by hand.
-                </p>
-              </div>
+              <div id="task-list" class="site-list empty-state">Tasks will appear here.</div>
+              <div class="divider"></div>
+              <div id="appointment-list" class="site-list empty-state">Appointments will appear here.</div>
+              <div class="divider"></div>
+              <div id="medication-list" class="site-list empty-state">Medications will appear here.</div>
             </div>
 
             <div class="panel">
               <div class="section-header compact">
                 <div>
-                  <p class="eyebrow">Portfolio</p>
-                  <h3>Candidate sites</h3>
+                  <p class="eyebrow">Guidance</p>
+                  <h3>Latest navigator output</h3>
                 </div>
               </div>
-              <div id="site-list" class="site-list empty-state">
-                Add a project first, then attach candidate sites here.
+              <div id="guidance-output" class="empty-state">
+                Generate guidance after you add a case and the most important coordination details.
               </div>
+              <pre id="plan-output" class="memo-output">No care plan generated yet.</pre>
             </div>
           </div>
 
-          <div class="results-grid">
-            <div class="panel">
-              <div class="section-header compact">
-                <div>
-                  <p class="eyebrow">Analysis</p>
-                  <h3>Latest ranked output</h3>
-                </div>
-              </div>
-              <div id="analysis-output" class="empty-state">
-                Run an analysis after you add sites to generate a ranked portfolio.
+          <div id="admin-panel" class="panel" hidden>
+            <div class="section-header compact">
+              <div>
+                <p class="eyebrow">Workspace team</p>
+                <h3>Manage user access</h3>
               </div>
             </div>
-            <div class="panel">
-              <div class="section-header compact">
-                <div>
-                  <p class="eyebrow">Memo</p>
-                  <h3>Investor-ready summary</h3>
-                </div>
-              </div>
-              <pre id="memo-output" class="memo-output">No analysis memo yet.</pre>
-            </div>
-          </div>
-
-          <div class="results-grid">
-            <div id="admin-panel" class="panel">
-              <div class="section-header compact">
-                <div>
-                  <p class="eyebrow">Access</p>
-                  <h3>Workspace team</h3>
-                </div>
-              </div>
-              <div id="admin-status" class="status-banner muted-text">
-                Admin access is required to manage workspace users.
-              </div>
-              <form id="user-form" class="stack">
+            <p id="admin-status" class="muted-text">Create navigators, caregivers, viewers, and additional admins.</p>
+            <form id="user-form" class="stack">
+              <div class="field-row">
                 <label>
                   Username
                   <input name="username" type="text" minlength="3" maxlength="50" />
@@ -341,48 +471,37 @@
                   Full name
                   <input name="full_name" type="text" maxlength="120" />
                 </label>
-                <div class="field-row">
-                  <label>
-                    Role
-                    <select name="role">
-                      <option value="analyst">Analyst</option>
-                      <option value="viewer">Viewer</option>
-                      <option value="admin">Admin</option>
-                    </select>
-                  </label>
-                  <label>
-                    Password
-                    <input name="password" type="password" minlength="8" maxlength="200" />
-                  </label>
-                </div>
-                <button type="submit" class="primary full-width">Create user</button>
-              </form>
-              <div id="user-list" class="site-list empty-state">No workspace users loaded yet.</div>
-            </div>
-
-            <div class="panel">
-              <div class="section-header compact">
-                <div>
-                  <p class="eyebrow">Audit</p>
-                  <h3>Recent activity</h3>
-                </div>
               </div>
-              <div id="activity-list" class="site-list empty-state">Loading recent activity...</div>
+              <div class="field-row">
+                <label>
+                  Role
+                  <select name="role">
+                    <option value="navigator">Navigator</option>
+                    <option value="caregiver">Caregiver</option>
+                    <option value="viewer">Viewer</option>
+                    <option value="admin">Admin</option>
+                  </select>
+                </label>
+                <label>
+                  Password
+                  <input name="password" type="password" minlength="8" maxlength="200" />
+                </label>
+              </div>
+              <button type="submit" class="primary">Create user</button>
+            </form>
+            <div id="user-list" class="site-list empty-state">No users loaded yet.</div>
+          </div>
+
+          <div class="panel">
+            <div class="section-header compact">
+              <div>
+                <p class="eyebrow">Recent activity</p>
+                <h3>Audit feed</h3>
+              </div>
             </div>
+            <div id="activity-list" class="site-list empty-state">Activity will appear here.</div>
           </div>
         </section>
-      </section>
-
-      <section class="panel">
-        <div class="section-header">
-          <div>
-            <p class="eyebrow">Regional heuristics</p>
-            <h2>Reference baselines</h2>
-          </div>
-        </div>
-        <div id="region-reference" class="region-grid empty-state">
-          Loading regional reference profiles...
-        </div>
       </section>
     </main>
 

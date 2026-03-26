@@ -1,211 +1,76 @@
+from datetime import UTC, date, datetime, timedelta
+
 import pytest
 
-from app.schemas import ProjectCreate, SiteCreate, SiteUpdate
-from app.services import add_site_to_project, create_project, get_project, run_project_analysis, update_site
+from app.schemas import AppointmentCreate, CareCaseCreate, CareTaskCreate, MedicationCreate, SupportMemberCreate
+from app.services import (
+    add_appointment,
+    add_medication,
+    add_support_member,
+    add_task,
+    create_care_case,
+    get_care_case,
+    latest_guidance,
+    run_case_guidance,
+)
 
 
-def test_run_project_analysis_persists_ranked_results(session) -> None:
-    project = create_project(
+def test_create_case_and_generate_guidance(session) -> None:
+    care_case = create_care_case(
         session,
-        ProjectCreate(
-            name="Service Layer Portfolio",
-            developer="GridWorks",
-            status="screening",
-            technology_focus="solar_storage",
-            target_cod_year=2030,
-            notes="",
-        ),
-    )
-    session.refresh(project)
-    project = get_project(session, project.id)
-    assert project is not None
-
-    add_site_to_project(
-        session,
-        project,
-        SiteCreate(
-            name="Alpha Basin",
-            region="ERCOT",
-            state="TX",
-            technology="solar_storage",
-            acreage=555,
-            distance_to_substation_km=2.1,
-            queue_wait_months=11,
-            estimated_upgrade_cost_musd=7.2,
-            transmission_voltage_kv=138,
-            environmental_sensitivity=16,
-            community_support=82,
-            permitting_complexity="low",
-            site_control="secured",
-            land_use_conflict="low",
-            notes="",
-        ),
-    )
-    add_site_to_project(
-        session,
-        project,
-        SiteCreate(
-            name="Brush Country",
-            region="PJM",
-            state="PA",
-            technology="solar",
-            acreage=430,
-            distance_to_substation_km=7.4,
-            queue_wait_months=49,
-            estimated_upgrade_cost_musd=27.0,
-            transmission_voltage_kv=115,
-            environmental_sensitivity=48,
-            community_support=61,
-            permitting_complexity="medium",
-            site_control="optioned",
-            land_use_conflict="medium",
+        CareCaseCreate(
+            title="Garcia Family",
+            care_recipient_name="Maria Garcia",
+            care_recipient_age=84,
+            primary_contact_name="Elena Garcia",
+            primary_contact_email="elena@example.com",
+            primary_contact_phone="555-2222",
+            status="active",
+            care_level="moderate",
+            living_setting="at_home",
+            city="Toronto",
+            state_province="ON",
+            conditions_summary="Mobility support and diabetes care.",
+            goals="Avoid missed medications.",
             notes="",
         ),
     )
 
-    refreshed = get_project(session, project.id)
-    assert refreshed is not None
-    analysis_run = run_project_analysis(session, refreshed)
+    add_support_member(session, care_case, SupportMemberCreate(name="Elena Garcia", relationship="Daughter", support_role="Primary caregiver", email="elena@example.com", phone="555-2222", preferred_contact_method="phone", notes=""))
+    add_task(session, care_case, CareTaskCreate(title="Renew prescription", category="medication", priority="high", status="todo", owner_name="Elena", due_at=datetime.now(UTC) + timedelta(days=1), notes=""))
+    add_appointment(session, care_case, AppointmentCreate(title="Primary care follow-up", provider_name="Dr. Rao", specialty="Primary Care", scheduled_for=datetime.now(UTC) + timedelta(days=2), location="Clinic", status="scheduled", follow_up_required=False, prep_notes="", follow_up_notes=""))
+    add_medication(session, care_case, MedicationCreate(name="Metformin", dosage="500mg", schedule="Twice daily", prescribed_for="Diabetes", pharmacy="Neighbourhood Pharmacy", refill_due_date=date.today() + timedelta(days=7), adherence_risk="medium", notes=""))
 
-    assert analysis_run.top_pick_site_name is not None
-    assert len(analysis_run.results) == 2
-    assert analysis_run.results[0].rank == 1
+    guidance = run_case_guidance(session, care_case)
+    refreshed = get_care_case(session, care_case.id)
+
+    assert guidance.executive_summary
+    assert latest_guidance(refreshed).id == guidance.id
+    assert "## Recommended next actions" in guidance.care_plan_markdown
 
 
-def test_site_names_must_be_unique_within_project(session) -> None:
-    project = create_project(
+def test_duplicate_medication_within_case_is_rejected(session) -> None:
+    care_case = create_care_case(
         session,
-        ProjectCreate(
-            name="Integrity Portfolio",
-            developer="GridWorks",
-            status="screening",
-            technology_focus="solar_storage",
-            target_cod_year=2030,
+        CareCaseCreate(
+            title="Wilson Family",
+            care_recipient_name="Ivy Wilson",
+            care_recipient_age=71,
+            primary_contact_name="Sam Wilson",
+            primary_contact_email="sam@example.com",
+            primary_contact_phone="555-4444",
+            status="active",
+            care_level="moderate",
+            living_setting="with_family",
+            city="Toronto",
+            state_province="ON",
+            conditions_summary="",
+            goals="",
             notes="",
         ),
     )
-    session.refresh(project)
-    loaded_project = get_project(session, project.id)
-    assert loaded_project is not None
+    payload = MedicationCreate(name="Metformin", dosage="500mg", schedule="Twice daily", prescribed_for="", pharmacy="", refill_due_date=None, adherence_risk="low", notes="")
 
-    created_site = add_site_to_project(
-        session,
-        loaded_project,
-        SiteCreate(
-            name="Alpha Basin",
-            region="ERCOT",
-            state="TX",
-            technology="solar_storage",
-            acreage=555,
-            distance_to_substation_km=2.1,
-            queue_wait_months=11,
-            estimated_upgrade_cost_musd=7.2,
-            transmission_voltage_kv=138,
-            environmental_sensitivity=16,
-            community_support=82,
-            permitting_complexity="low",
-            site_control="secured",
-            land_use_conflict="low",
-            notes="",
-        ),
-    )
-
-    second_site = add_site_to_project(
-        session,
-        loaded_project,
-        SiteCreate(
-            name="Brush Country",
-            region="PJM",
-            state="PA",
-            technology="solar",
-            acreage=430,
-            distance_to_substation_km=7.4,
-            queue_wait_months=49,
-            estimated_upgrade_cost_musd=27.0,
-            transmission_voltage_kv=115,
-            environmental_sensitivity=48,
-            community_support=61,
-            permitting_complexity="medium",
-            site_control="optioned",
-            land_use_conflict="medium",
-            notes="",
-        ),
-    )
-
-    with pytest.raises(ValueError, match="unique"):
-        add_site_to_project(
-            session,
-            loaded_project,
-            SiteCreate(
-                name="alpha basin",
-                region="ERCOT",
-                state="TX",
-                technology="solar_storage",
-                acreage=580,
-                distance_to_substation_km=4.0,
-                queue_wait_months=13,
-                estimated_upgrade_cost_musd=8.4,
-                transmission_voltage_kv=138,
-                environmental_sensitivity=22,
-                community_support=78,
-                permitting_complexity="low",
-                site_control="secured",
-                land_use_conflict="low",
-                notes="",
-            ),
-        )
-
-    with pytest.raises(ValueError, match="unique"):
-        update_site(
-            session,
-            second_site,
-            SiteUpdate(name="alpha basin"),
-        )
-
-
-def test_run_project_analysis_handles_empty_and_single_site_projects(session) -> None:
-    project = create_project(
-        session,
-        ProjectCreate(
-            name="Single Site Portfolio",
-            developer="GridWorks",
-            status="screening",
-            technology_focus="solar_storage",
-            target_cod_year=2030,
-            notes="",
-        ),
-    )
-    loaded_project = get_project(session, project.id)
-    assert loaded_project is not None
-
-    with pytest.raises(ValueError, match="At least one site"):
-        run_project_analysis(session, loaded_project)
-
-    add_site_to_project(
-        session,
-        loaded_project,
-        SiteCreate(
-            name="Alpha Basin",
-            region="ERCOT",
-            state="TX",
-            technology="solar_storage",
-            acreage=555,
-            distance_to_substation_km=2.1,
-            queue_wait_months=11,
-            estimated_upgrade_cost_musd=7.2,
-            transmission_voltage_kv=138,
-            environmental_sensitivity=16,
-            community_support=82,
-            permitting_complexity="low",
-            site_control="secured",
-            land_use_conflict="low",
-            notes="",
-        ),
-    )
-
-    refreshed_project = get_project(session, project.id)
-    assert refreshed_project is not None
-    analysis_run = run_project_analysis(session, refreshed_project)
-
-    assert analysis_run.top_pick_site_name == "Alpha Basin"
-    assert len(analysis_run.results) == 1
+    add_medication(session, care_case, payload)
+    with pytest.raises(ValueError):
+        add_medication(session, care_case, payload)

@@ -16,6 +16,7 @@ from starlette.middleware.httpsredirect import HTTPSRedirectMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from app.activity_service import list_activity_events, record_activity
 from app.auth import (
     auth_required,
     clear_session,
@@ -28,54 +29,66 @@ from app.auth import (
     sanitize_next_path,
     set_authenticated_user_session,
 )
-from app.activity_service import list_activity_events, record_activity
+from app.care_io import build_case_export, case_template_csv, parse_cases_csv, task_timeline_csv
 from app.config import Settings, get_settings
 from app.db import DatabaseState, build_database_state, database_is_ready, init_database
-from app.models import Project, Site, User
-from app.portfolio_io import analysis_results_csv, build_project_export, parse_sites_csv, site_template_csv
-from app.reporting import compare_sites, generate_investment_memo
+from app.models import Appointment, CareCase, CareTask, Medication, SupportMember, User
 from app.schemas import (
-    AnalysisRunRead,
     ActivityEventRead,
-    ComparisonRequest,
-    ComparisonResponse,
+    AppointmentCreate,
+    AppointmentRead,
+    AppointmentUpdate,
+    CareCaseBulkImportRequest,
+    CareCaseBulkImportResponse,
+    CareCaseCreate,
+    CareCaseRead,
+    CareCaseSummary,
+    CareCaseUpdate,
+    CareTaskCreate,
+    CareTaskRead,
+    CareTaskUpdate,
     CurrentUserResponse,
-    InvestmentMemoRequest,
-    InvestmentMemoResponse,
+    GuidanceRunRead,
+    MedicationCreate,
+    MedicationRead,
+    MedicationUpdate,
     PermissionSummary,
-    ProjectCreate,
-    ProjectRead,
-    ProjectSummary,
-    ProjectUpdate,
-    RegionReferenceResponse,
     SessionLoginRequest,
     SessionStatusResponse,
-    SiteAssessment,
-    SiteBulkImportRequest,
-    SiteBulkImportResponse,
-    SiteCreate,
-    SiteInput,
-    SiteRead,
-    SiteUpdate,
+    SupportMemberCreate,
+    SupportMemberRead,
+    SupportMemberUpdate,
     UserCreateRequest,
     UserRead,
     UserUpdateRequest,
 )
-from app.scoring import REFERENCE_PROFILES, assess_site
 from app.services import (
-    add_site_to_project,
-    add_sites_to_project,
-    create_project,
-    delete_project,
-    delete_site,
-    get_project,
-    get_site,
-    latest_analysis,
-    list_project_sites,
-    list_projects,
-    run_project_analysis,
-    update_project,
-    update_site,
+    add_appointment,
+    add_care_cases,
+    add_medication,
+    add_support_member,
+    add_task,
+    create_care_case,
+    delete_appointment,
+    delete_care_case,
+    delete_medication,
+    delete_support_member,
+    delete_task,
+    get_appointment,
+    get_care_case,
+    get_medication,
+    get_support_member,
+    get_task,
+    latest_guidance,
+    list_appointments,
+    list_care_cases,
+    list_tasks,
+    run_case_guidance,
+    update_appointment,
+    update_care_case,
+    update_medication,
+    update_support_member,
+    update_task,
 )
 from app.user_service import (
     authenticate_user,
@@ -94,37 +107,6 @@ BASE_DIR = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 
 
-def _project_summary(project: Project) -> ProjectSummary:
-    return ProjectSummary(
-        id=project.id,
-        name=project.name,
-        developer=project.developer,
-        status=project.status,
-        technology_focus=project.technology_focus,
-        target_cod_year=project.target_cod_year,
-        created_at=project.created_at,
-        updated_at=project.updated_at,
-        site_count=len(project.sites),
-        latest_analysis_at=latest_analysis(project).created_at if latest_analysis(project) else None,
-    )
-
-
-def _project_read(project: Project) -> ProjectRead:
-    return ProjectRead(
-        id=project.id,
-        name=project.name,
-        developer=project.developer,
-        status=project.status,
-        technology_focus=project.technology_focus,
-        target_cod_year=project.target_cod_year,
-        notes=project.notes,
-        created_at=project.created_at,
-        updated_at=project.updated_at,
-        sites=[SiteRead.model_validate(site) for site in list_project_sites(project)],
-        analysis_runs=[AnalysisRunRead.model_validate(run) for run in project.analysis_runs],
-    )
-
-
 def _current_user_response(user: User | None) -> CurrentUserResponse | None:
     if user is None:
         return None
@@ -134,10 +116,7 @@ def _current_user_response(user: User | None) -> CurrentUserResponse | None:
 def _permission_summary(request: Request, user: User | None) -> PermissionSummary:
     if not auth_required(request):
         return PermissionSummary(can_write=True, can_manage_users=True)
-    return PermissionSummary(
-        can_write=can_write(user),
-        can_manage_users=can_manage_users(user),
-    )
+    return PermissionSummary(can_write=can_write(user), can_manage_users=can_manage_users(user))
 
 
 def _session_status(request: Request, user: User | None, next_path: str | None = "/") -> SessionStatusResponse:
@@ -150,6 +129,55 @@ def _session_status(request: Request, user: User | None, next_path: str | None =
         csrf_token=csrf_token,
         current_user=_current_user_response(user),
         permissions=_permission_summary(request, user),
+    )
+
+
+def _care_case_summary(care_case: CareCase) -> CareCaseSummary:
+    latest = latest_guidance(care_case)
+    open_task_count = sum(1 for task in care_case.tasks if task.status != "done")
+    next_appointment = min((appointment.scheduled_for for appointment in care_case.appointments), default=None)
+    return CareCaseSummary(
+        id=care_case.id,
+        title=care_case.title,
+        care_recipient_name=care_case.care_recipient_name,
+        status=care_case.status,
+        care_level=care_case.care_level,
+        living_setting=care_case.living_setting,
+        city=care_case.city,
+        state_province=care_case.state_province,
+        created_at=care_case.created_at,
+        updated_at=care_case.updated_at,
+        open_task_count=open_task_count,
+        next_appointment_at=next_appointment,
+        latest_guidance_risk_level=latest.risk_level if latest else None,
+        latest_guidance_at=latest.created_at if latest else None,
+    )
+
+
+def _care_case_read(care_case: CareCase) -> CareCaseRead:
+    return CareCaseRead(
+        id=care_case.id,
+        title=care_case.title,
+        care_recipient_name=care_case.care_recipient_name,
+        care_recipient_age=care_case.care_recipient_age,
+        primary_contact_name=care_case.primary_contact_name,
+        primary_contact_email=care_case.primary_contact_email or None,
+        primary_contact_phone=care_case.primary_contact_phone,
+        status=care_case.status,
+        care_level=care_case.care_level,
+        living_setting=care_case.living_setting,
+        city=care_case.city,
+        state_province=care_case.state_province,
+        conditions_summary=care_case.conditions_summary,
+        goals=care_case.goals,
+        notes=care_case.notes,
+        created_at=care_case.created_at,
+        updated_at=care_case.updated_at,
+        support_members=[SupportMemberRead.model_validate(member) for member in care_case.support_members],
+        tasks=[CareTaskRead.model_validate(task) for task in list_tasks(care_case)],
+        appointments=[AppointmentRead.model_validate(item) for item in list_appointments(care_case)],
+        medications=[MedicationRead.model_validate(item) for item in care_case.medications],
+        guidance_runs=[GuidanceRunRead.model_validate(item) for item in care_case.guidance_runs],
     )
 
 
@@ -172,11 +200,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         yield
         database_state.engine.dispose()
 
-    app = FastAPI(
-        title=resolved_settings.app_name,
-        version="0.3.0",
-        lifespan=lifespan,
-    )
+    app = FastAPI(title=resolved_settings.app_name, version="1.0.0", lifespan=lifespan)
 
     if resolved_settings.enable_gzip:
         app.add_middleware(GZipMiddleware, minimum_size=500)
@@ -184,7 +208,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.add_middleware(
             SessionMiddleware,
             secret_key=resolved_settings.session_secret,
-            session_cookie="gridcopilot_session",
+            session_cookie="carepilot_session",
             same_site="lax",
             https_only=resolved_settings.session_https_only,
             max_age=resolved_settings.session_max_age_seconds,
@@ -220,7 +244,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         if request.url.path in {"/", "/login"}:
             response.headers["Cache-Control"] = "no-store"
-
         return response
 
     app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
@@ -235,74 +258,74 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         finally:
             session.close()
 
-    def get_current_user(
-        request: Request,
-        session: Session = Depends(get_session),
-    ) -> User | None:
+    def get_current_user(request: Request, session: Session = Depends(get_session)) -> User | None:
         if not auth_required(request):
             return None
-
         user_id = current_session_user_id(request)
         if not user_id:
             return None
-
         user = get_user_by_id(session, user_id)
         if user is None or not user.is_active:
             clear_session(request)
             return None
-
         refresh_session_from_user(request, user)
         return user
 
-    def require_api_access(
-        request: Request,
-        current_user: User | None = Depends(get_current_user),
-    ) -> User | None:
+    def require_api_access(request: Request, current_user: User | None = Depends(get_current_user)) -> User | None:
         if not auth_required(request):
             return None
         if current_user is None:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
         return current_user
 
-    def require_write_access(
-        request: Request,
-        current_user: User | None = Depends(get_current_user),
-    ) -> User | None:
+    def require_write_access(request: Request, current_user: User | None = Depends(get_current_user)) -> User | None:
         user = require_api_access(request, current_user)
         if user is not None and not can_write(user):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Write access requires analyst or admin role")
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Write access requires caregiver, navigator, or admin role")
         return user
 
-    def require_admin_access(
-        request: Request,
-        current_user: User | None = Depends(get_current_user),
-    ) -> User | None:
+    def require_admin_access(request: Request, current_user: User | None = Depends(get_current_user)) -> User | None:
         user = require_api_access(request, current_user)
         if user is not None and not can_manage_users(user):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required")
         return user
 
-    def require_csrf_protection(
-        request: Request,
-        current_user: User | None = Depends(get_current_user),
-    ) -> None:
+    def require_csrf_protection(request: Request, current_user: User | None = Depends(get_current_user)) -> None:
         if not auth_required(request) or current_user is None:
             return
         csrf_token = request.headers.get("X-CSRF-Token")
         if not csrf_token_matches(request, csrf_token):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="CSRF token missing or invalid")
 
-    def require_project(project_id: str, session: Session = Depends(get_session)) -> Project:
-        project = get_project(session, project_id)
-        if project is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
-        return project
+    def require_care_case(care_case_id: str, session: Session = Depends(get_session)) -> CareCase:
+        care_case = get_care_case(session, care_case_id)
+        if care_case is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Care case not found")
+        return care_case
 
-    def require_site(site_id: str, project: Project = Depends(require_project)) -> Site:
-        site = get_site(project, site_id)
-        if site is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Site not found")
-        return site
+    def require_support_member(member_id: str, care_case: CareCase = Depends(require_care_case)) -> SupportMember:
+        member = get_support_member(care_case, member_id)
+        if member is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Support member not found")
+        return member
+
+    def require_task(task_id: str, care_case: CareCase = Depends(require_care_case)) -> CareTask:
+        task = get_task(care_case, task_id)
+        if task is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
+        return task
+
+    def require_appointment(appointment_id: str, care_case: CareCase = Depends(require_care_case)) -> Appointment:
+        appointment = get_appointment(care_case, appointment_id)
+        if appointment is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Appointment not found")
+        return appointment
+
+    def require_medication(medication_id: str, care_case: CareCase = Depends(require_care_case)) -> Medication:
+        medication = get_medication(care_case, medication_id)
+        if medication is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Medication not found")
+        return medication
 
     @app.get("/health")
     def healthcheck() -> dict[str, str]:
@@ -321,14 +344,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if is_authenticated(request, current_user):
             next_path = sanitize_next_path(request.query_params.get("next"))
             return RedirectResponse(url=next_path, status_code=status.HTTP_303_SEE_OTHER)
-
         template = templates.get_template("login.html")
-        return HTMLResponse(
-            template.render(
-                request=request,
-                next_path=sanitize_next_path(request.query_params.get("next")),
-            )
-        )
+        return HTMLResponse(template.render(request=request, next_path=sanitize_next_path(request.query_params.get("next"))))
 
     @app.get("/", response_class=HTMLResponse)
     def index(request: Request, current_user: User | None = Depends(get_current_user)) -> Response:
@@ -358,7 +375,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         next_path = sanitize_next_path(payload.next_path)
         if not auth_required(request):
             return _session_status(request, None, next_path)
-
         result = authenticate_user(session, payload.username, payload.password, request.app.state.settings)
         if result.user is None:
             clear_session(request)
@@ -372,7 +388,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 details={"username": payload.username},
             )
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=result.error or "Invalid credentials")
-
         set_authenticated_user_session(request, result.user)
         record_activity(
             session,
@@ -384,11 +399,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         return _session_status(request, result.user, next_path)
 
-    @app.post(
-        "/api/session/logout",
-        response_model=SessionStatusResponse,
-        dependencies=[Depends(require_api_access), Depends(require_csrf_protection)],
-    )
+    @app.post("/api/session/logout", response_model=SessionStatusResponse, dependencies=[Depends(require_api_access), Depends(require_csrf_protection)])
     def logout_session(
         request: Request,
         session: Session = Depends(get_session),
@@ -421,12 +432,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def list_users_endpoint(session: Session = Depends(get_session)) -> list[UserRead]:
         return [UserRead.model_validate(user) for user in list_workspace_users(session)]
 
-    @app.post(
-        "/api/admin/users",
-        response_model=UserRead,
-        status_code=status.HTTP_201_CREATED,
-        dependencies=[Depends(require_admin_access), Depends(require_csrf_protection)],
-    )
+    @app.post("/api/admin/users", response_model=UserRead, status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_admin_access), Depends(require_csrf_protection)])
     def create_user_endpoint(
         payload: UserCreateRequest,
         session: Session = Depends(get_session),
@@ -443,7 +449,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-
         record_activity(
             session,
             action="user.created",
@@ -455,11 +460,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         return UserRead.model_validate(user)
 
-    @app.patch(
-        "/api/admin/users/{user_id}",
-        response_model=UserRead,
-        dependencies=[Depends(require_admin_access), Depends(require_csrf_protection)],
-    )
+    @app.patch("/api/admin/users/{user_id}", response_model=UserRead, dependencies=[Depends(require_admin_access), Depends(require_csrf_protection)])
     def update_user_endpoint(
         user_id: str,
         payload: UserUpdateRequest,
@@ -469,7 +470,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         user = get_user_by_id(session, user_id)
         if user is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
-
         try:
             updated = update_workspace_user(
                 session,
@@ -482,7 +482,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-
         record_activity(
             session,
             action="user.updated",
@@ -490,326 +489,425 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             entity_id=updated.id,
             actor_user=current_user,
             description=f"{current_user.username if current_user else 'admin'} updated user {updated.username}.",
-            details={
-                "role": updated.role,
-                "is_active": updated.is_active,
-                "password_reset": payload.password is not None,
-            },
+            details={"role": updated.role, "is_active": updated.is_active, "password_reset": payload.password is not None},
         )
         return UserRead.model_validate(updated)
 
-    @app.get("/api/reference/regions", response_model=RegionReferenceResponse, dependencies=[Depends(require_api_access)])
-    def list_region_reference() -> RegionReferenceResponse:
-        return RegionReferenceResponse(regions=REFERENCE_PROFILES)
-
-    @app.get("/api/reference/site-template.csv", dependencies=[Depends(require_api_access)])
-    def download_site_template() -> PlainTextResponse:
+    @app.get("/api/reference/case-template.csv", dependencies=[Depends(require_api_access)])
+    def download_case_template() -> PlainTextResponse:
         return PlainTextResponse(
-            content=site_template_csv(),
+            content=case_template_csv(),
             media_type="text/csv; charset=utf-8",
-            headers={"Content-Disposition": 'attachment; filename="site-intake-template.csv"'},
+            headers={"Content-Disposition": 'attachment; filename="care-case-template.csv"'},
         )
 
-    @app.get("/api/projects", response_model=list[ProjectSummary], dependencies=[Depends(require_api_access)])
-    def list_saved_projects(session: Session = Depends(get_session)) -> list[ProjectSummary]:
-        return [_project_summary(project) for project in list_projects(session)]
+    @app.get("/api/cases", response_model=list[CareCaseSummary], dependencies=[Depends(require_api_access)])
+    def list_cases_endpoint(session: Session = Depends(get_session)) -> list[CareCaseSummary]:
+        return [_care_case_summary(care_case) for care_case in list_care_cases(session)]
 
-    @app.post(
-        "/api/projects",
-        response_model=ProjectRead,
-        status_code=status.HTTP_201_CREATED,
-        dependencies=[Depends(require_write_access), Depends(require_csrf_protection)],
-    )
-    def create_project_endpoint(
-        payload: ProjectCreate,
+    @app.post("/api/cases", response_model=CareCaseRead, status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_write_access), Depends(require_csrf_protection)])
+    def create_case_endpoint(
+        payload: CareCaseCreate,
         session: Session = Depends(get_session),
         current_user: User | None = Depends(require_write_access),
-    ) -> ProjectRead:
-        project = create_project(session, payload)
-        project = get_project(session, project.id) or project
+    ) -> CareCaseRead:
+        care_case = create_care_case(session, payload)
+        care_case = get_care_case(session, care_case.id) or care_case
         record_activity(
             session,
-            action="project.created",
-            entity_type="project",
-            entity_id=project.id,
+            action="care_case.created",
+            entity_type="care_case",
+            entity_id=care_case.id,
+            care_case_id=care_case.id,
             actor_user=current_user,
-            project_id=project.id,
-            description=f"{current_user.username if current_user else 'system'} created project {project.name}.",
-            details={"status": project.status, "technology_focus": project.technology_focus},
+            description=f"{current_user.username if current_user else 'system'} created care case {care_case.title}.",
+            details={"status": care_case.status, "care_level": care_case.care_level},
         )
-        return _project_read(project)
+        return _care_case_read(care_case)
 
-    @app.get("/api/projects/{project_id}", response_model=ProjectRead, dependencies=[Depends(require_api_access)])
-    def get_project_endpoint(project: Project = Depends(require_project)) -> ProjectRead:
-        return _project_read(project)
-
-    @app.patch(
-        "/api/projects/{project_id}",
-        response_model=ProjectRead,
-        dependencies=[Depends(require_write_access), Depends(require_csrf_protection)],
-    )
-    def update_project_endpoint(
-        payload: ProjectUpdate,
-        project: Project = Depends(require_project),
+    @app.post("/api/cases/import-csv", response_model=CareCaseBulkImportResponse, status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_write_access), Depends(require_csrf_protection)])
+    def import_cases_endpoint(
+        payload: CareCaseBulkImportRequest,
         session: Session = Depends(get_session),
         current_user: User | None = Depends(require_write_access),
-    ) -> ProjectRead:
-        updated = update_project(session, project, payload)
-        refreshed = get_project(session, updated.id) or updated
-        record_activity(
-            session,
-            action="project.updated",
-            entity_type="project",
-            entity_id=updated.id,
-            actor_user=current_user,
-            project_id=updated.id,
-            description=f"{current_user.username if current_user else 'system'} updated project {updated.name}.",
-            details=payload.model_dump(exclude_unset=True),
-        )
-        return _project_read(refreshed)
-
-    @app.delete(
-        "/api/projects/{project_id}",
-        status_code=status.HTTP_204_NO_CONTENT,
-        dependencies=[Depends(require_write_access), Depends(require_csrf_protection)],
-    )
-    def delete_project_endpoint(
-        project: Project = Depends(require_project),
-        session: Session = Depends(get_session),
-        current_user: User | None = Depends(require_write_access),
-    ) -> Response:
-        project_snapshot = {"project_id": project.id, "project_name": project.name}
-        delete_project(session, project)
-        record_activity(
-            session,
-            action="project.deleted",
-            entity_type="project",
-            entity_id=project_snapshot["project_id"],
-            actor_user=current_user,
-            project_id=project_snapshot["project_id"],
-            description=f"{current_user.username if current_user else 'system'} deleted project {project_snapshot['project_name']}.",
-            details=project_snapshot,
-        )
-        return Response(status_code=status.HTTP_204_NO_CONTENT)
-
-    @app.get("/api/projects/{project_id}/sites", response_model=list[SiteRead], dependencies=[Depends(require_api_access)])
-    def list_sites_endpoint(project: Project = Depends(require_project)) -> list[SiteRead]:
-        return [SiteRead.model_validate(site) for site in list_project_sites(project)]
-
-    @app.post(
-        "/api/projects/{project_id}/sites",
-        response_model=SiteRead,
-        status_code=status.HTTP_201_CREATED,
-        dependencies=[Depends(require_write_access), Depends(require_csrf_protection)],
-    )
-    def add_site_endpoint(
-        payload: SiteCreate,
-        project: Project = Depends(require_project),
-        session: Session = Depends(get_session),
-        current_user: User | None = Depends(require_write_access),
-    ) -> SiteRead:
+    ) -> CareCaseBulkImportResponse:
         try:
-            site = add_site_to_project(session, project, payload)
+            parsed_cases, errors, skipped_blank_rows = parse_cases_csv(payload.csv_content)
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-        record_activity(
-            session,
-            action="site.created",
-            entity_type="site",
-            entity_id=site.id,
-            actor_user=current_user,
-            project_id=project.id,
-            description=f"{current_user.username if current_user else 'system'} added site {site.name} to {project.name}.",
-            details={"region": site.region, "state": site.state, "technology": site.technology},
-        )
-        return SiteRead.model_validate(site)
-
-    @app.post(
-        "/api/projects/{project_id}/sites/import-csv",
-        response_model=SiteBulkImportResponse,
-        status_code=status.HTTP_201_CREATED,
-        dependencies=[Depends(require_write_access), Depends(require_csrf_protection)],
-    )
-    def import_sites_endpoint(
-        payload: SiteBulkImportRequest,
-        project: Project = Depends(require_project),
-        session: Session = Depends(get_session),
-        current_user: User | None = Depends(require_write_access),
-    ) -> SiteBulkImportResponse:
-        try:
-            parsed_sites, errors, skipped_blank_rows = parse_sites_csv(payload.csv_content)
-        except ValueError as exc:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-
         if errors:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail={"errors": errors, "skipped_blank_rows": skipped_blank_rows},
             )
-        if not parsed_sites:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No valid site rows were found in the CSV upload")
-
-        try:
-            created_sites = add_sites_to_project(session, project, parsed_sites)
-        except ValueError as exc:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-
+        if not parsed_cases:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No valid care cases were found in the CSV upload")
+        created_cases = add_care_cases(session, parsed_cases)
         record_activity(
             session,
-            action="site.bulk_imported",
-            entity_type="project",
-            entity_id=project.id,
+            action="care_case.bulk_imported",
+            entity_type="workspace",
+            entity_id=None,
             actor_user=current_user,
-            project_id=project.id,
-            description=f"{current_user.username if current_user else 'system'} imported {len(created_sites)} sites into {project.name}.",
-            details={"created_count": len(created_sites), "skipped_blank_rows": skipped_blank_rows},
+            description=f"{current_user.username if current_user else 'system'} imported {len(created_cases)} care case(s).",
+            details={"created_count": len(created_cases), "skipped_blank_rows": skipped_blank_rows},
         )
-
-        return SiteBulkImportResponse(
-            created_count=len(created_sites),
+        return CareCaseBulkImportResponse(
+            created_count=len(created_cases),
             skipped_blank_rows=skipped_blank_rows,
             error_count=0,
             errors=[],
-            sites=[SiteRead.model_validate(site) for site in created_sites],
+            care_cases=[_care_case_read(get_care_case(session, item.id) or item) for item in created_cases],
         )
 
-    @app.patch(
-        "/api/projects/{project_id}/sites/{site_id}",
-        response_model=SiteRead,
-        dependencies=[Depends(require_write_access), Depends(require_csrf_protection)],
-    )
-    def update_site_endpoint(
-        payload: SiteUpdate,
-        site: Site = Depends(require_site),
+    @app.get("/api/cases/{care_case_id}", response_model=CareCaseRead, dependencies=[Depends(require_api_access)])
+    def get_case_endpoint(care_case: CareCase = Depends(require_care_case)) -> CareCaseRead:
+        return _care_case_read(care_case)
+
+    @app.patch("/api/cases/{care_case_id}", response_model=CareCaseRead, dependencies=[Depends(require_write_access), Depends(require_csrf_protection)])
+    def update_case_endpoint(
+        payload: CareCaseUpdate,
+        care_case: CareCase = Depends(require_care_case),
         session: Session = Depends(get_session),
         current_user: User | None = Depends(require_write_access),
-    ) -> SiteRead:
+    ) -> CareCaseRead:
+        updated = update_care_case(session, care_case, payload)
+        refreshed = get_care_case(session, updated.id) or updated
+        record_activity(
+            session,
+            action="care_case.updated",
+            entity_type="care_case",
+            entity_id=updated.id,
+            care_case_id=updated.id,
+            actor_user=current_user,
+            description=f"{current_user.username if current_user else 'system'} updated care case {updated.title}.",
+            details=payload.model_dump(exclude_unset=True, mode="json"),
+        )
+        return _care_case_read(refreshed)
+
+    @app.delete("/api/cases/{care_case_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_write_access), Depends(require_csrf_protection)])
+    def delete_case_endpoint(
+        care_case: CareCase = Depends(require_care_case),
+        session: Session = Depends(get_session),
+        current_user: User | None = Depends(require_write_access),
+    ) -> Response:
+        snapshot = {"care_case_id": care_case.id, "title": care_case.title}
+        delete_care_case(session, care_case)
+        record_activity(
+            session,
+            action="care_case.deleted",
+            entity_type="care_case",
+            entity_id=snapshot["care_case_id"],
+            care_case_id=snapshot["care_case_id"],
+            actor_user=current_user,
+            description=f"{current_user.username if current_user else 'system'} deleted care case {snapshot['title']}.",
+            details=snapshot,
+        )
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    @app.post("/api/cases/{care_case_id}/support-members", response_model=SupportMemberRead, status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_write_access), Depends(require_csrf_protection)])
+    def add_support_member_endpoint(
+        payload: SupportMemberCreate,
+        care_case: CareCase = Depends(require_care_case),
+        session: Session = Depends(get_session),
+        current_user: User | None = Depends(require_write_access),
+    ) -> SupportMemberRead:
         try:
-            updated = update_site(session, site, payload)
+            member = add_support_member(session, care_case, payload)
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
         record_activity(
             session,
-            action="site.updated",
-            entity_type="site",
-            entity_id=updated.id,
+            action="support_member.created",
+            entity_type="support_member",
+            entity_id=member.id,
+            care_case_id=care_case.id,
             actor_user=current_user,
-            project_id=updated.project_id,
-            description=f"{current_user.username if current_user else 'system'} updated site {updated.name}.",
-            details=payload.model_dump(exclude_unset=True),
+            description=f"{current_user.username if current_user else 'system'} added support member {member.name}.",
+            details={"support_role": member.support_role},
         )
-        return SiteRead.model_validate(updated)
+        return SupportMemberRead.model_validate(member)
 
-    @app.delete(
-        "/api/projects/{project_id}/sites/{site_id}",
-        status_code=status.HTTP_204_NO_CONTENT,
-        dependencies=[Depends(require_write_access), Depends(require_csrf_protection)],
-    )
-    def delete_site_endpoint(
-        site: Site = Depends(require_site),
+    @app.patch("/api/cases/{care_case_id}/support-members/{member_id}", response_model=SupportMemberRead, dependencies=[Depends(require_write_access), Depends(require_csrf_protection)])
+    def update_support_member_endpoint(
+        payload: SupportMemberUpdate,
+        member: SupportMember = Depends(require_support_member),
+        session: Session = Depends(get_session),
+        current_user: User | None = Depends(require_write_access),
+    ) -> SupportMemberRead:
+        try:
+            updated = update_support_member(session, member, payload)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        record_activity(
+            session,
+            action="support_member.updated",
+            entity_type="support_member",
+            entity_id=updated.id,
+            care_case_id=updated.care_case_id,
+            actor_user=current_user,
+            description=f"{current_user.username if current_user else 'system'} updated support member {updated.name}.",
+            details=payload.model_dump(exclude_unset=True, mode="json"),
+        )
+        return SupportMemberRead.model_validate(updated)
+
+    @app.delete("/api/cases/{care_case_id}/support-members/{member_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_write_access), Depends(require_csrf_protection)])
+    def delete_support_member_endpoint(
+        member: SupportMember = Depends(require_support_member),
         session: Session = Depends(get_session),
         current_user: User | None = Depends(require_write_access),
     ) -> Response:
-        site_snapshot = {"site_id": site.id, "site_name": site.name, "project_id": site.project_id}
-        delete_site(session, site)
+        snapshot = {"member_id": member.id, "name": member.name, "care_case_id": member.care_case_id}
+        delete_support_member(session, member)
         record_activity(
             session,
-            action="site.deleted",
-            entity_type="site",
-            entity_id=site_snapshot["site_id"],
+            action="support_member.deleted",
+            entity_type="support_member",
+            entity_id=snapshot["member_id"],
+            care_case_id=snapshot["care_case_id"],
             actor_user=current_user,
-            project_id=site_snapshot["project_id"],
-            description=f"{current_user.username if current_user else 'system'} deleted site {site_snapshot['site_name']}.",
-            details=site_snapshot,
+            description=f"{current_user.username if current_user else 'system'} removed support member {snapshot['name']}.",
+            details=snapshot,
         )
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
-    @app.post(
-        "/api/projects/{project_id}/analysis",
-        response_model=AnalysisRunRead,
-        status_code=status.HTTP_201_CREATED,
-        dependencies=[Depends(require_write_access), Depends(require_csrf_protection)],
-    )
-    def run_analysis_endpoint(
-        project: Project = Depends(require_project),
+    @app.post("/api/cases/{care_case_id}/tasks", response_model=CareTaskRead, status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_write_access), Depends(require_csrf_protection)])
+    def add_task_endpoint(
+        payload: CareTaskCreate,
+        care_case: CareCase = Depends(require_care_case),
         session: Session = Depends(get_session),
         current_user: User | None = Depends(require_write_access),
-    ) -> AnalysisRunRead:
-        if not project.sites:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Add at least one site before running analysis")
-        analysis_run = run_project_analysis(session, project)
-        refreshed = get_project(session, project.id)
-        latest = latest_analysis(refreshed or project)
-        recorded_run = latest or analysis_run
-        if recorded_run is not None:
-            record_activity(
-                session,
-                action="analysis.created",
-                entity_type="analysis_run",
-                entity_id=recorded_run.id,
-                actor_user=current_user,
-                project_id=project.id,
-                description=f"{current_user.username if current_user else 'system'} ran analysis for {project.name}.",
-                details={"top_pick_site_name": recorded_run.top_pick_site_name},
-            )
-        return AnalysisRunRead.model_validate(recorded_run)
+    ) -> CareTaskRead:
+        task = add_task(session, care_case, payload)
+        record_activity(
+            session,
+            action="task.created",
+            entity_type="care_task",
+            entity_id=task.id,
+            care_case_id=care_case.id,
+            actor_user=current_user,
+            description=f"{current_user.username if current_user else 'system'} added task {task.title}.",
+            details={"priority": task.priority, "status": task.status},
+        )
+        return CareTaskRead.model_validate(task)
 
-    @app.get(
-        "/api/projects/{project_id}/analysis/latest",
-        response_model=AnalysisRunRead,
-        dependencies=[Depends(require_api_access)],
-    )
-    def latest_analysis_endpoint(project: Project = Depends(require_project)) -> AnalysisRunRead:
-        analysis_run = latest_analysis(project)
-        if analysis_run is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No analysis has been run yet")
-        return AnalysisRunRead.model_validate(analysis_run)
+    @app.patch("/api/cases/{care_case_id}/tasks/{task_id}", response_model=CareTaskRead, dependencies=[Depends(require_write_access), Depends(require_csrf_protection)])
+    def update_task_endpoint(
+        payload: CareTaskUpdate,
+        task: CareTask = Depends(require_task),
+        session: Session = Depends(get_session),
+        current_user: User | None = Depends(require_write_access),
+    ) -> CareTaskRead:
+        updated = update_task(session, task, payload)
+        record_activity(
+            session,
+            action="task.updated",
+            entity_type="care_task",
+            entity_id=updated.id,
+            care_case_id=updated.care_case_id,
+            actor_user=current_user,
+            description=f"{current_user.username if current_user else 'system'} updated task {updated.title}.",
+            details=payload.model_dump(exclude_unset=True, mode="json"),
+        )
+        return CareTaskRead.model_validate(updated)
 
-    @app.get("/api/projects/{project_id}/export", dependencies=[Depends(require_api_access)])
-    def export_project_endpoint(project: Project = Depends(require_project)) -> dict[str, object]:
-        return build_project_export(project, _project_read(project))
+    @app.delete("/api/cases/{care_case_id}/tasks/{task_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_write_access), Depends(require_csrf_protection)])
+    def delete_task_endpoint(
+        task: CareTask = Depends(require_task),
+        session: Session = Depends(get_session),
+        current_user: User | None = Depends(require_write_access),
+    ) -> Response:
+        snapshot = {"task_id": task.id, "title": task.title, "care_case_id": task.care_case_id}
+        delete_task(session, task)
+        record_activity(
+            session,
+            action="task.deleted",
+            entity_type="care_task",
+            entity_id=snapshot["task_id"],
+            care_case_id=snapshot["care_case_id"],
+            actor_user=current_user,
+            description=f"{current_user.username if current_user else 'system'} deleted task {snapshot['title']}.",
+            details=snapshot,
+        )
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
 
-    @app.get("/api/projects/{project_id}/analysis/latest.csv", dependencies=[Depends(require_api_access)])
-    def export_latest_analysis_csv(project: Project = Depends(require_project)) -> PlainTextResponse:
-        analysis_run = latest_analysis(project)
-        if analysis_run is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No analysis has been run yet")
+    @app.post("/api/cases/{care_case_id}/appointments", response_model=AppointmentRead, status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_write_access), Depends(require_csrf_protection)])
+    def add_appointment_endpoint(
+        payload: AppointmentCreate,
+        care_case: CareCase = Depends(require_care_case),
+        session: Session = Depends(get_session),
+        current_user: User | None = Depends(require_write_access),
+    ) -> AppointmentRead:
+        appointment = add_appointment(session, care_case, payload)
+        record_activity(
+            session,
+            action="appointment.created",
+            entity_type="appointment",
+            entity_id=appointment.id,
+            care_case_id=care_case.id,
+            actor_user=current_user,
+            description=f"{current_user.username if current_user else 'system'} scheduled appointment {appointment.title}.",
+            details={"status": appointment.status, "provider_name": appointment.provider_name},
+        )
+        return AppointmentRead.model_validate(appointment)
 
-        safe_slug = project.name.lower().replace(" ", "-")
+    @app.patch("/api/cases/{care_case_id}/appointments/{appointment_id}", response_model=AppointmentRead, dependencies=[Depends(require_write_access), Depends(require_csrf_protection)])
+    def update_appointment_endpoint(
+        payload: AppointmentUpdate,
+        appointment: Appointment = Depends(require_appointment),
+        session: Session = Depends(get_session),
+        current_user: User | None = Depends(require_write_access),
+    ) -> AppointmentRead:
+        updated = update_appointment(session, appointment, payload)
+        record_activity(
+            session,
+            action="appointment.updated",
+            entity_type="appointment",
+            entity_id=updated.id,
+            care_case_id=updated.care_case_id,
+            actor_user=current_user,
+            description=f"{current_user.username if current_user else 'system'} updated appointment {updated.title}.",
+            details=payload.model_dump(exclude_unset=True, mode="json"),
+        )
+        return AppointmentRead.model_validate(updated)
+
+    @app.delete("/api/cases/{care_case_id}/appointments/{appointment_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_write_access), Depends(require_csrf_protection)])
+    def delete_appointment_endpoint(
+        appointment: Appointment = Depends(require_appointment),
+        session: Session = Depends(get_session),
+        current_user: User | None = Depends(require_write_access),
+    ) -> Response:
+        snapshot = {"appointment_id": appointment.id, "title": appointment.title, "care_case_id": appointment.care_case_id}
+        delete_appointment(session, appointment)
+        record_activity(
+            session,
+            action="appointment.deleted",
+            entity_type="appointment",
+            entity_id=snapshot["appointment_id"],
+            care_case_id=snapshot["care_case_id"],
+            actor_user=current_user,
+            description=f"{current_user.username if current_user else 'system'} deleted appointment {snapshot['title']}.",
+            details=snapshot,
+        )
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    @app.post("/api/cases/{care_case_id}/medications", response_model=MedicationRead, status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_write_access), Depends(require_csrf_protection)])
+    def add_medication_endpoint(
+        payload: MedicationCreate,
+        care_case: CareCase = Depends(require_care_case),
+        session: Session = Depends(get_session),
+        current_user: User | None = Depends(require_write_access),
+    ) -> MedicationRead:
+        try:
+            medication = add_medication(session, care_case, payload)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        record_activity(
+            session,
+            action="medication.created",
+            entity_type="medication",
+            entity_id=medication.id,
+            care_case_id=care_case.id,
+            actor_user=current_user,
+            description=f"{current_user.username if current_user else 'system'} added medication {medication.name}.",
+            details={"adherence_risk": medication.adherence_risk},
+        )
+        return MedicationRead.model_validate(medication)
+
+    @app.patch("/api/cases/{care_case_id}/medications/{medication_id}", response_model=MedicationRead, dependencies=[Depends(require_write_access), Depends(require_csrf_protection)])
+    def update_medication_endpoint(
+        payload: MedicationUpdate,
+        medication: Medication = Depends(require_medication),
+        session: Session = Depends(get_session),
+        current_user: User | None = Depends(require_write_access),
+    ) -> MedicationRead:
+        try:
+            updated = update_medication(session, medication, payload)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        record_activity(
+            session,
+            action="medication.updated",
+            entity_type="medication",
+            entity_id=updated.id,
+            care_case_id=updated.care_case_id,
+            actor_user=current_user,
+            description=f"{current_user.username if current_user else 'system'} updated medication {updated.name}.",
+            details=payload.model_dump(exclude_unset=True, mode="json"),
+        )
+        return MedicationRead.model_validate(updated)
+
+    @app.delete("/api/cases/{care_case_id}/medications/{medication_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_write_access), Depends(require_csrf_protection)])
+    def delete_medication_endpoint(
+        medication: Medication = Depends(require_medication),
+        session: Session = Depends(get_session),
+        current_user: User | None = Depends(require_write_access),
+    ) -> Response:
+        snapshot = {"medication_id": medication.id, "name": medication.name, "care_case_id": medication.care_case_id}
+        delete_medication(session, medication)
+        record_activity(
+            session,
+            action="medication.deleted",
+            entity_type="medication",
+            entity_id=snapshot["medication_id"],
+            care_case_id=snapshot["care_case_id"],
+            actor_user=current_user,
+            description=f"{current_user.username if current_user else 'system'} deleted medication {snapshot['name']}.",
+            details=snapshot,
+        )
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    @app.post("/api/cases/{care_case_id}/guidance", response_model=GuidanceRunRead, status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_write_access), Depends(require_csrf_protection)])
+    def run_guidance_endpoint(
+        care_case: CareCase = Depends(require_care_case),
+        session: Session = Depends(get_session),
+        current_user: User | None = Depends(require_write_access),
+    ) -> GuidanceRunRead:
+        guidance = run_case_guidance(session, care_case)
+        record_activity(
+            session,
+            action="guidance.created",
+            entity_type="guidance_run",
+            entity_id=guidance.id,
+            care_case_id=care_case.id,
+            actor_user=current_user,
+            description=f"{current_user.username if current_user else 'system'} generated guidance for {care_case.title}.",
+            details={"risk_level": guidance.risk_level},
+        )
+        return GuidanceRunRead.model_validate(guidance)
+
+    @app.get("/api/cases/{care_case_id}/guidance/latest", response_model=GuidanceRunRead, dependencies=[Depends(require_api_access)])
+    def latest_guidance_endpoint(care_case: CareCase = Depends(require_care_case)) -> GuidanceRunRead:
+        guidance = latest_guidance(care_case)
+        if guidance is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No guidance has been generated yet")
+        return GuidanceRunRead.model_validate(guidance)
+
+    @app.get("/api/cases/{care_case_id}/export", dependencies=[Depends(require_api_access)])
+    def export_case_endpoint(care_case: CareCase = Depends(require_care_case)) -> dict[str, object]:
+        return build_case_export(care_case, _care_case_read(care_case))
+
+    @app.get("/api/cases/{care_case_id}/timeline.csv", dependencies=[Depends(require_api_access)])
+    def export_case_timeline(care_case: CareCase = Depends(require_care_case)) -> PlainTextResponse:
+        guidance = latest_guidance(care_case)
+        safe_slug = care_case.title.lower().replace(" ", "-")
         return PlainTextResponse(
-            content=analysis_results_csv(analysis_run),
+            content=task_timeline_csv(care_case, guidance),
             media_type="text/csv; charset=utf-8",
-            headers={"Content-Disposition": f'attachment; filename="{safe_slug}-rankings.csv"'},
+            headers={"Content-Disposition": f'attachment; filename="{safe_slug}-timeline.csv"'},
         )
 
-    @app.get("/api/projects/{project_id}/analysis/latest.md", dependencies=[Depends(require_api_access)])
-    def export_latest_analysis_memo(project: Project = Depends(require_project)) -> PlainTextResponse:
-        analysis_run = latest_analysis(project)
-        if analysis_run is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No analysis has been run yet")
-
-        safe_slug = project.name.lower().replace(" ", "-")
+    @app.get("/api/cases/{care_case_id}/guidance/latest.md", dependencies=[Depends(require_api_access)])
+    def export_latest_guidance_markdown(care_case: CareCase = Depends(require_care_case)) -> PlainTextResponse:
+        guidance = latest_guidance(care_case)
+        if guidance is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No guidance has been generated yet")
+        safe_slug = care_case.title.lower().replace(" ", "-")
         return PlainTextResponse(
-            content=analysis_run.memo_markdown,
+            content=guidance.care_plan_markdown,
             media_type="text/markdown; charset=utf-8",
-            headers={"Content-Disposition": f'attachment; filename="{safe_slug}-memo.md"'},
+            headers={"Content-Disposition": f'attachment; filename="{safe_slug}-care-plan.md"'},
         )
-
-    @app.post("/api/sites/score", response_model=SiteAssessment, dependencies=[Depends(require_api_access), Depends(require_csrf_protection)])
-    def score_site(payload: SiteInput) -> SiteAssessment:
-        return assess_site(payload)
-
-    @app.post("/api/sites/compare", response_model=ComparisonResponse, dependencies=[Depends(require_api_access), Depends(require_csrf_protection)])
-    def compare_site_options(payload: ComparisonRequest) -> ComparisonResponse:
-        return compare_sites(payload)
-
-    @app.post(
-        "/api/reports/interconnection-memo",
-        response_model=InvestmentMemoResponse,
-        dependencies=[Depends(require_api_access), Depends(require_csrf_protection)],
-    )
-    def create_investment_memo(payload: InvestmentMemoRequest) -> InvestmentMemoResponse:
-        return generate_investment_memo(payload)
 
     return app
 

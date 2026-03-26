@@ -1,239 +1,260 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.models import AnalysisRun, AnalysisSiteResult, Project, Site
-from app.reporting import compare_sites, generate_investment_memo
+from app.guidance import generate_guidance_summary
+from app.models import Appointment, CareCase, CareTask, GuidanceRun, Medication, SupportMember
+from app.reporting import generate_care_plan_markdown
 from app.schemas import (
-    ComparisonRequest,
-    ComparisonResponse,
-    InvestmentMemoRequest,
-    InvestmentMemoResponse,
-    ProjectCreate,
-    ProjectUpdate,
-    SiteCreate,
-    SiteInput,
-    SiteUpdate,
+    AppointmentCreate,
+    AppointmentUpdate,
+    CareCaseCreate,
+    CareCaseUpdate,
+    CareTaskCreate,
+    CareTaskUpdate,
+    MedicationCreate,
+    MedicationUpdate,
+    SupportMemberCreate,
+    SupportMemberUpdate,
 )
-from app.scoring import assess_site
 
 
-def _projects_query() -> Select[tuple[Project]]:
+def _care_cases_query() -> Select[tuple[CareCase]]:
     return (
-        select(Project)
+        select(CareCase)
         .options(
-            selectinload(Project.sites),
-            selectinload(Project.analysis_runs).selectinload(AnalysisRun.results),
+            selectinload(CareCase.support_members),
+            selectinload(CareCase.tasks),
+            selectinload(CareCase.appointments),
+            selectinload(CareCase.medications),
+            selectinload(CareCase.guidance_runs),
         )
-        .order_by(Project.updated_at.desc())
+        .order_by(CareCase.updated_at.desc())
     )
 
 
-def list_projects(session: Session) -> list[Project]:
-    return list(session.scalars(_projects_query()))
+def list_care_cases(session: Session) -> list[CareCase]:
+    return list(session.scalars(_care_cases_query()))
 
 
-def create_project(session: Session, payload: ProjectCreate) -> Project:
-    project = Project(**payload.model_dump())
-    session.add(project)
+def create_care_case(session: Session, payload: CareCaseCreate) -> CareCase:
+    values = payload.model_dump()
+    values["primary_contact_email"] = values.get("primary_contact_email") or ""
+    care_case = CareCase(**values)
+    session.add(care_case)
     session.commit()
-    session.refresh(project)
-    return project
+    session.refresh(care_case)
+    return care_case
 
 
-def get_project(session: Session, project_id: str) -> Project | None:
-    return session.scalars(_projects_query().where(Project.id == project_id)).first()
-
-
-def update_project(session: Session, project: Project, payload: ProjectUpdate) -> Project:
-    for key, value in payload.model_dump(exclude_unset=True).items():
-        setattr(project, key, value)
-    session.add(project)
+def add_care_cases(session: Session, payloads: list[CareCaseCreate]) -> list[CareCase]:
+    created_cases: list[CareCase] = []
+    for payload in payloads:
+        values = payload.model_dump()
+        values["primary_contact_email"] = values.get("primary_contact_email") or ""
+        care_case = CareCase(**values)
+        session.add(care_case)
+        created_cases.append(care_case)
     session.commit()
-    session.refresh(project)
-    return project
+    for care_case in created_cases:
+        session.refresh(care_case)
+    return created_cases
 
 
-def delete_project(session: Session, project: Project) -> None:
-    session.delete(project)
+def get_care_case(session: Session, care_case_id: str) -> CareCase | None:
+    return session.scalars(_care_cases_query().where(CareCase.id == care_case_id)).first()
+
+
+def update_care_case(session: Session, care_case: CareCase, payload: CareCaseUpdate) -> CareCase:
+    updates = payload.model_dump(exclude_unset=True)
+    if "primary_contact_email" in updates:
+        updates["primary_contact_email"] = updates["primary_contact_email"] or ""
+    for key, value in updates.items():
+        setattr(care_case, key, value)
+    session.add(care_case)
+    session.commit()
+    session.refresh(care_case)
+    return care_case
+
+
+def delete_care_case(session: Session, care_case: CareCase) -> None:
+    session.delete(care_case)
     session.commit()
 
 
-def list_project_sites(project: Project) -> list[Site]:
-    return sorted(project.sites, key=lambda site: site.created_at)
-
-
-def _normalized_site_name(name: str) -> str:
-    return name.strip().casefold()
-
-
-def _ensure_unique_site_name(project: Project, name: str, exclude_site_id: str | None = None) -> None:
-    candidate = _normalized_site_name(name)
-    for existing_site in project.sites:
-        if exclude_site_id and existing_site.id == exclude_site_id:
+def _ensure_unique_support_member(care_case: CareCase, name: str, support_role: str, exclude_member_id: str | None = None) -> None:
+    target_name = name.strip().casefold()
+    target_role = support_role.strip().casefold()
+    for member in care_case.support_members:
+        if exclude_member_id and member.id == exclude_member_id:
             continue
-        if _normalized_site_name(existing_site.name) == candidate:
-            raise ValueError("Site names must be unique within a project")
+        if member.name.strip().casefold() == target_name and member.support_role.strip().casefold() == target_role:
+            raise ValueError("Support contacts must be unique by name and role within a case")
 
 
-def add_site_to_project(session: Session, project: Project, payload: SiteCreate) -> Site:
-    _ensure_unique_site_name(project, payload.name)
-    site = Site(**payload.model_dump())
-    project.sites.append(site)
-    session.add(site)
+def add_support_member(session: Session, care_case: CareCase, payload: SupportMemberCreate) -> SupportMember:
+    _ensure_unique_support_member(care_case, payload.name, payload.support_role)
+    values = payload.model_dump()
+    values["email"] = values.get("email") or ""
+    member = SupportMember(**values)
+    care_case.support_members.append(member)
     session.commit()
-    session.refresh(site)
-    return site
+    session.refresh(member)
+    return member
 
 
-def add_sites_to_project(session: Session, project: Project, payloads: list[SiteCreate]) -> list[Site]:
-    seen_names = {_normalized_site_name(site.name) for site in project.sites}
-    for payload in payloads:
-        normalized_name = _normalized_site_name(payload.name)
-        if normalized_name in seen_names:
-            raise ValueError("Site names must be unique within a project")
-        seen_names.add(normalized_name)
+def get_support_member(care_case: CareCase, member_id: str) -> SupportMember | None:
+    return next((member for member in care_case.support_members if member.id == member_id), None)
 
-    created_sites: list[Site] = []
-    for payload in payloads:
-        site = Site(**payload.model_dump())
-        project.sites.append(site)
-        session.add(site)
-        created_sites.append(site)
 
+def update_support_member(session: Session, member: SupportMember, payload: SupportMemberUpdate) -> SupportMember:
+    if payload.name is not None or payload.support_role is not None:
+        _ensure_unique_support_member(
+            member.care_case,
+            payload.name or member.name,
+            payload.support_role or member.support_role,
+            exclude_member_id=member.id,
+        )
+    updates = payload.model_dump(exclude_unset=True)
+    if "email" in updates:
+        updates["email"] = updates["email"] or ""
+    for key, value in updates.items():
+        setattr(member, key, value)
+    session.add(member)
     session.commit()
-    for site in created_sites:
-        session.refresh(site)
-    return created_sites
+    session.refresh(member)
+    return member
 
 
-def get_site(project: Project, site_id: str) -> Site | None:
-    return next((site for site in project.sites if site.id == site_id), None)
+def delete_support_member(session: Session, member: SupportMember) -> None:
+    session.delete(member)
+    session.commit()
 
 
-def update_site(session: Session, site: Site, payload: SiteUpdate) -> Site:
-    if payload.name is not None:
-        _ensure_unique_site_name(site.project, payload.name, exclude_site_id=site.id)
+def list_tasks(care_case: CareCase) -> list[CareTask]:
+    return sorted(care_case.tasks, key=lambda task: (task.status == "done", task.due_at or task.created_at))
+
+
+def add_task(session: Session, care_case: CareCase, payload: CareTaskCreate) -> CareTask:
+    task = CareTask(**payload.model_dump())
+    care_case.tasks.append(task)
+    session.commit()
+    session.refresh(task)
+    return task
+
+
+def get_task(care_case: CareCase, task_id: str) -> CareTask | None:
+    return next((task for task in care_case.tasks if task.id == task_id), None)
+
+
+def update_task(session: Session, task: CareTask, payload: CareTaskUpdate) -> CareTask:
     for key, value in payload.model_dump(exclude_unset=True).items():
-        setattr(site, key, value)
-    session.add(site)
+        setattr(task, key, value)
+    session.add(task)
     session.commit()
-    session.refresh(site)
-    return site
+    session.refresh(task)
+    return task
 
 
-def delete_site(session: Session, site: Site) -> None:
-    session.delete(site)
+def delete_task(session: Session, task: CareTask) -> None:
+    session.delete(task)
     session.commit()
 
 
-def _site_to_input(site: Site) -> SiteInput:
-    return SiteInput(
-        name=site.name,
-        region=site.region,  # type: ignore[arg-type]
-        state=site.state,
-        technology=site.technology,  # type: ignore[arg-type]
-        acreage=site.acreage,
-        distance_to_substation_km=site.distance_to_substation_km,
-        queue_wait_months=site.queue_wait_months,
-        estimated_upgrade_cost_musd=site.estimated_upgrade_cost_musd,
-        transmission_voltage_kv=site.transmission_voltage_kv,
-        environmental_sensitivity=site.environmental_sensitivity,
-        community_support=site.community_support,
-        permitting_complexity=site.permitting_complexity,  # type: ignore[arg-type]
-        site_control=site.site_control,  # type: ignore[arg-type]
-        land_use_conflict=site.land_use_conflict,  # type: ignore[arg-type]
-    )
+def list_appointments(care_case: CareCase) -> list[Appointment]:
+    return sorted(care_case.appointments, key=lambda appointment: appointment.scheduled_for)
 
 
-@dataclass
-class AnalysisArtifacts:
-    comparison: ComparisonResponse
-    memo: InvestmentMemoResponse
-
-
-def _build_analysis(project: Project) -> AnalysisArtifacts:
-    inputs = [_site_to_input(site) for site in list_project_sites(project)]
-    if not inputs:
-        raise ValueError("At least one site is required before analysis can run.")
-
-    memo = generate_investment_memo(
-        InvestmentMemoRequest(
-            project_name=project.name,
-            target_cod_year=project.target_cod_year,
-            sites=inputs,
-        )
-    )
-
-    if len(inputs) == 1:
-        assessment = assess_site(inputs[0])
-        comparison = ComparisonResponse(
-            portfolio_name=project.name,
-            top_pick=assessment.site_name,
-            rankings=[
-                {
-                    **assessment.model_dump(),
-                    "rank": 1,
-                    "recommended_for_next_stage": True,
-                }
-            ],
-            gating_risks=assessment.risk_flags[:5],
-            portfolio_recommendation="Advance the sole candidate into deeper diligence if the risk flags fit your target returns.",
-        )
-    else:
-        comparison = compare_sites(
-            ComparisonRequest(
-                portfolio_name=project.name,
-                sites=inputs,
-            )
-        )
-
-    return AnalysisArtifacts(comparison=comparison, memo=memo)
-
-
-def run_project_analysis(session: Session, project: Project) -> AnalysisRun:
-    artifacts = _build_analysis(project)
-    site_lookup = {site.name: site for site in project.sites}
-
-    analysis_run = AnalysisRun(
-        project_id=project.id,
-        top_pick_site_id=site_lookup[artifacts.memo.recommended_site].id if artifacts.memo.recommended_site in site_lookup else None,
-        top_pick_site_name=artifacts.memo.recommended_site,
-        executive_summary=artifacts.memo.executive_summary,
-        memo_markdown=artifacts.memo.memo_markdown,
-        gating_risks=artifacts.comparison.gating_risks,
-        portfolio_recommendation=artifacts.comparison.portfolio_recommendation,
-    )
-    session.add(analysis_run)
-    session.flush()
-
-    for ranking in artifacts.comparison.rankings:
-        site = site_lookup[ranking.site_name]
-        result = AnalysisSiteResult(
-            analysis_run_id=analysis_run.id,
-            site_id=site.id,
-            site_name=ranking.site_name,
-            overall_score=ranking.overall_score,
-            readiness_tier=ranking.readiness_tier,
-            rank=ranking.rank,
-            recommended_for_next_stage=ranking.recommended_for_next_stage,
-            interconnection_score=ranking.score_breakdown.interconnection,
-            permitting_score=ranking.score_breakdown.permitting,
-            development_score=ranking.score_breakdown.development,
-            community_score=ranking.score_breakdown.community,
-            risk_flags=ranking.risk_flags,
-            strengths=ranking.strengths,
-            next_actions=ranking.next_actions,
-        )
-        session.add(result)
-
+def add_appointment(session: Session, care_case: CareCase, payload: AppointmentCreate) -> Appointment:
+    appointment = Appointment(**payload.model_dump())
+    care_case.appointments.append(appointment)
     session.commit()
-    session.refresh(analysis_run)
-    return analysis_run
+    session.refresh(appointment)
+    return appointment
 
 
-def latest_analysis(project: Project) -> AnalysisRun | None:
-    return project.analysis_runs[0] if project.analysis_runs else None
+def get_appointment(care_case: CareCase, appointment_id: str) -> Appointment | None:
+    return next((item for item in care_case.appointments if item.id == appointment_id), None)
+
+
+def update_appointment(session: Session, appointment: Appointment, payload: AppointmentUpdate) -> Appointment:
+    for key, value in payload.model_dump(exclude_unset=True).items():
+        setattr(appointment, key, value)
+    session.add(appointment)
+    session.commit()
+    session.refresh(appointment)
+    return appointment
+
+
+def delete_appointment(session: Session, appointment: Appointment) -> None:
+    session.delete(appointment)
+    session.commit()
+
+
+def _ensure_unique_medication(care_case: CareCase, name: str, dosage: str, exclude_medication_id: str | None = None) -> None:
+    target_name = name.strip().casefold()
+    target_dosage = dosage.strip().casefold()
+    for medication in care_case.medications:
+        if exclude_medication_id and medication.id == exclude_medication_id:
+            continue
+        if medication.name.strip().casefold() == target_name and medication.dosage.strip().casefold() == target_dosage:
+            raise ValueError("Medication entries must be unique by name and dosage within a case")
+
+
+def add_medication(session: Session, care_case: CareCase, payload: MedicationCreate) -> Medication:
+    _ensure_unique_medication(care_case, payload.name, payload.dosage)
+    medication = Medication(**payload.model_dump())
+    care_case.medications.append(medication)
+    session.commit()
+    session.refresh(medication)
+    return medication
+
+
+def get_medication(care_case: CareCase, medication_id: str) -> Medication | None:
+    return next((item for item in care_case.medications if item.id == medication_id), None)
+
+
+def update_medication(session: Session, medication: Medication, payload: MedicationUpdate) -> Medication:
+    if payload.name is not None or payload.dosage is not None:
+        _ensure_unique_medication(
+            medication.care_case,
+            payload.name or medication.name,
+            payload.dosage or medication.dosage,
+            exclude_medication_id=medication.id,
+        )
+    for key, value in payload.model_dump(exclude_unset=True).items():
+        setattr(medication, key, value)
+    session.add(medication)
+    session.commit()
+    session.refresh(medication)
+    return medication
+
+
+def delete_medication(session: Session, medication: Medication) -> None:
+    session.delete(medication)
+    session.commit()
+
+
+def latest_guidance(care_case: CareCase) -> GuidanceRun | None:
+    return care_case.guidance_runs[0] if care_case.guidance_runs else None
+
+
+def run_case_guidance(session: Session, care_case: CareCase) -> GuidanceRun:
+    summary = generate_guidance_summary(care_case)
+    markdown = generate_care_plan_markdown(care_case, summary)
+    guidance = GuidanceRun(
+        care_case_id=care_case.id,
+        risk_level=summary.risk_level,
+        caregiver_burden_score=summary.score_breakdown.caregiver_burden,
+        care_continuity_score=summary.score_breakdown.care_continuity,
+        medication_readiness_score=summary.score_breakdown.medication_readiness,
+        executive_summary=summary.executive_summary,
+        recommended_actions=summary.recommended_actions,
+        alert_flags=summary.alert_flags,
+        care_plan_markdown=markdown,
+    )
+    session.add(guidance)
+    session.commit()
+    session.refresh(guidance)
+    return guidance

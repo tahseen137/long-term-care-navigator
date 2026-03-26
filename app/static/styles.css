@@ -1,13 +1,13 @@
 :root {
-  --bg: #081113;
-  --panel: rgba(12, 29, 33, 0.9);
-  --panel-strong: #103740;
-  --text: #eff7f3;
-  --muted: #9cbfb8;
-  --accent: #8cf5c4;
-  --accent-2: #f1b36a;
-  --danger: #ff8e7e;
-  --border: rgba(140, 245, 196, 0.16);
+  --bg: #f5eee4;
+  --panel: rgba(245, 239, 230, 0.95);
+  --panel-strong: #f2ddd1;
+  --text: #1e2a2b;
+  --muted: #607277;
+  --accent: #ef8f72;
+  --accent-2: #8db8b3;
+  --danger: #c45543;
+  --border: rgba(88, 108, 110, 0.15);
   --shadow: 0 26px 80px rgba(0, 0, 0, 0.28);
 }
 
@@ -21,9 +21,9 @@ body {
   font-family: "Space Grotesk", sans-serif;
   color: var(--text);
   background:
-    radial-gradient(circle at top left, rgba(140, 245, 196, 0.12), transparent 28%),
-    radial-gradient(circle at top right, rgba(241, 179, 106, 0.14), transparent 28%),
-    linear-gradient(180deg, #071013 0%, #0b181b 100%);
+    radial-gradient(circle at top left, rgba(239, 143, 114, 0.16), transparent 30%),
+    radial-gradient(circle at top right, rgba(141, 184, 179, 0.18), transparent 32%),
+    linear-gradient(180deg, #f4eee6 0%, #efe6db 100%);
 }
 
 h1,
@@ -54,7 +54,7 @@ button:disabled {
 
 .primary {
   background: var(--accent);
-  color: #042119;
+  color: #301711;
   font-weight: 700;
 }
 
@@ -122,7 +122,7 @@ button:disabled {
   text-transform: uppercase;
   letter-spacing: 0.14em;
   font-size: 0.76rem;
-  color: var(--accent);
+  color: #b85e45;
   margin: 0 0 8px;
 }
 
@@ -145,7 +145,7 @@ button:disabled {
   gap: 6px;
   padding: 16px 18px;
   border-radius: 18px;
-  background: rgba(16, 55, 64, 0.68);
+  background: rgba(255, 255, 255, 0.58);
 }
 
 .layout {
@@ -181,8 +181,8 @@ button:disabled {
 .analysis-rank-card,
 .region-card,
 .metric-card {
-  background: rgba(16, 55, 64, 0.52);
-  border: 1px solid rgba(140, 245, 196, 0.08);
+  background: rgba(255, 255, 255, 0.56);
+  border: 1px solid rgba(96, 114, 119, 0.12);
   border-radius: 18px;
   padding: 16px;
 }
@@ -192,12 +192,12 @@ button:disabled {
   gap: 8px;
   width: 100%;
   text-align: left;
-  background: rgba(8, 20, 22, 0.78);
+  background: rgba(255, 255, 255, 0.72);
 }
 
 .project-card.selected {
-  border-color: rgba(140, 245, 196, 0.44);
-  background: rgba(17, 55, 63, 0.9);
+  border-color: rgba(239, 143, 114, 0.5);
+  background: rgba(255, 255, 255, 0.95);
 }
 
 .section-header {
@@ -213,7 +213,7 @@ button:disabled {
 
 .divider {
   height: 1px;
-  background: rgba(140, 245, 196, 0.12);
+  background: rgba(96, 114, 119, 0.12);
 }
 
 .stack {
@@ -236,8 +236,8 @@ textarea {
   width: 100%;
   margin-top: 6px;
   border-radius: 14px;
-  border: 1px solid rgba(156, 191, 184, 0.14);
-  background: rgba(8, 18, 20, 0.82);
+  border: 1px solid rgba(96, 114, 119, 0.14);
+  background: rgba(255, 255, 255, 0.82);
   color: var(--text);
   padding: 12px 14px;
 }
@@ -258,8 +258,8 @@ textarea {
 .status-banner {
   padding: 14px 16px;
   border-radius: 18px;
-  background: rgba(16, 55, 64, 0.56);
-  border: 1px solid rgba(140, 245, 196, 0.08);
+  background: rgba(255, 255, 255, 0.56);
+  border: 1px solid rgba(96, 114, 119, 0.1);
 }
 
 .status-banner[data-tone="success"] {
@@ -353,8 +353,8 @@ textarea {
   border-radius: 18px;
   padding: 16px;
   margin: 0;
-  background: rgba(7, 17, 19, 0.76);
-  border: 1px dashed rgba(140, 245, 196, 0.18);
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px dashed rgba(96, 114, 119, 0.18);
   font-family: "IBM Plex Mono", monospace;
   color: var(--muted);
   line-height: 1.55;

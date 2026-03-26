@@ -6,10 +6,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    app_name: str = "Grid Interconnection & Energy Siting Copilot"
+    app_name: str = "AI Long-Term Care Navigator"
     app_env: str = "development"
     database_url: str | None = None
-    database_path: Path = Path("data/grid_interconnection.db")
+    database_path: Path = Path("data/long_term_care.db")
     app_access_password: str | None = None
     bootstrap_admin_username: str | None = None
     bootstrap_admin_password: str | None = None
@@ -34,7 +34,7 @@ class Settings(BaseSettings):
         if bootstrap_present and not (self.bootstrap_admin_username and self.bootstrap_admin_password):
             raise ValueError("bootstrap_admin_username and bootstrap_admin_password must be configured together")
         if (self.app_access_password or bootstrap_present) and not self.session_secret:
-            raise ValueError("session_secret is required when app_access_password is configured")
+            raise ValueError("session_secret is required when workspace authentication is enabled")
         return self
 
     @computed_field  # type: ignore[prop-decorator]
