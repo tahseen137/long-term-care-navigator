@@ -1,0 +1,412 @@
+:root {
+  --bg: #081113;
+  --panel: rgba(12, 29, 33, 0.9);
+  --panel-strong: #103740;
+  --text: #eff7f3;
+  --muted: #9cbfb8;
+  --accent: #8cf5c4;
+  --accent-2: #f1b36a;
+  --danger: #ff8e7e;
+  --border: rgba(140, 245, 196, 0.16);
+  --shadow: 0 26px 80px rgba(0, 0, 0, 0.28);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  font-family: "Space Grotesk", sans-serif;
+  color: var(--text);
+  background:
+    radial-gradient(circle at top left, rgba(140, 245, 196, 0.12), transparent 28%),
+    radial-gradient(circle at top right, rgba(241, 179, 106, 0.14), transparent 28%),
+    linear-gradient(180deg, #071013 0%, #0b181b 100%);
+}
+
+h1,
+h2,
+h3,
+p {
+  margin-top: 0;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button {
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  padding: 12px 18px;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.primary {
+  background: var(--accent);
+  color: #042119;
+  font-weight: 700;
+}
+
+.ghost {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+
+.danger {
+  color: var(--danger);
+}
+
+.small {
+  padding: 8px 12px;
+}
+
+.full-width {
+  width: 100%;
+}
+
+.shell {
+  width: min(1400px, calc(100vw - 32px));
+  margin: 0 auto;
+  padding: 28px 0 48px;
+}
+
+.login-shell {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.login-card {
+  width: min(520px, 100%);
+  padding: 28px;
+  display: grid;
+  gap: 18px;
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  box-shadow: var(--shadow);
+}
+
+.hero {
+  display: grid;
+  grid-template-columns: 1.7fr 1fr;
+  gap: 20px;
+  padding: 28px 30px;
+  margin-bottom: 24px;
+}
+
+.hero h1 {
+  margin: 0 0 14px;
+  font-size: clamp(2.1rem, 4vw, 4rem);
+  line-height: 0.95;
+  max-width: 12ch;
+}
+
+.eyebrow {
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-size: 0.76rem;
+  color: var(--accent);
+  margin: 0 0 8px;
+}
+
+.lede,
+.muted-text,
+.site-result-card p,
+.analysis-summary-card p,
+.analysis-rank-card p {
+  color: var(--muted);
+}
+
+.hero-actions {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+
+.hero-status {
+  display: grid;
+  gap: 6px;
+  padding: 16px 18px;
+  border-radius: 18px;
+  background: rgba(16, 55, 64, 0.68);
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: 360px 1fr;
+  gap: 24px;
+  align-items: start;
+}
+
+.sidebar,
+.workspace {
+  display: grid;
+  gap: 20px;
+}
+
+.sidebar {
+  padding: 22px;
+  position: sticky;
+  top: 20px;
+}
+
+.project-list,
+.site-list,
+.analysis-grid,
+.region-grid {
+  display: grid;
+  gap: 12px;
+}
+
+.project-card,
+.site-result-card,
+.analysis-summary-card,
+.analysis-rank-card,
+.region-card,
+.metric-card {
+  background: rgba(16, 55, 64, 0.52);
+  border: 1px solid rgba(140, 245, 196, 0.08);
+  border-radius: 18px;
+  padding: 16px;
+}
+
+.project-card {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  background: rgba(8, 20, 22, 0.78);
+}
+
+.project-card.selected {
+  border-color: rgba(140, 245, 196, 0.44);
+  background: rgba(17, 55, 63, 0.9);
+}
+
+.section-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+  gap: 12px;
+}
+
+.section-header.compact {
+  margin-bottom: 6px;
+}
+
+.divider {
+  height: 1px;
+  background: rgba(140, 245, 196, 0.12);
+}
+
+.stack {
+  display: grid;
+  gap: 12px;
+}
+
+.disabled-stack {
+  opacity: 0.65;
+}
+
+label {
+  display: block;
+  font-size: 0.92rem;
+}
+
+input,
+select,
+textarea {
+  width: 100%;
+  margin-top: 6px;
+  border-radius: 14px;
+  border: 1px solid rgba(156, 191, 184, 0.14);
+  background: rgba(8, 18, 20, 0.82);
+  color: var(--text);
+  padding: 12px 14px;
+}
+
+textarea {
+  resize: vertical;
+}
+
+.field-row {
+  display: flex;
+  gap: 12px;
+}
+
+.field-row > label {
+  flex: 1;
+}
+
+.status-banner {
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: rgba(16, 55, 64, 0.56);
+  border: 1px solid rgba(140, 245, 196, 0.08);
+}
+
+.status-banner[data-tone="success"] {
+  color: var(--accent);
+}
+
+.status-banner[data-tone="error"] {
+  color: var(--danger);
+}
+
+.project-panel,
+.panel {
+  padding: 22px;
+}
+
+.project-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: start;
+}
+
+.project-header h2 {
+  margin: 0 0 6px;
+}
+
+.project-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: end;
+}
+
+.metric-grid,
+.workspace-grid,
+.results-grid {
+  display: grid;
+  gap: 20px;
+}
+
+.metric-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 20px 0;
+}
+
+.metric-card {
+  display: grid;
+  gap: 8px;
+}
+
+.metric-card strong {
+  font-size: 1.35rem;
+}
+
+.metric-label {
+  font-size: 0.82rem;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+}
+
+.project-notes {
+  line-height: 1.6;
+}
+
+.workspace-grid {
+  grid-template-columns: minmax(320px, 420px) 1fr;
+}
+
+.results-grid {
+  grid-template-columns: 1fr 1fr;
+}
+
+.site-result-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.result-chip-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+
+.memo-output {
+  min-height: 280px;
+  white-space: pre-wrap;
+  overflow-x: auto;
+  border-radius: 18px;
+  padding: 16px;
+  margin: 0;
+  background: rgba(7, 17, 19, 0.76);
+  border: 1px dashed rgba(140, 245, 196, 0.18);
+  font-family: "IBM Plex Mono", monospace;
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+.empty-state {
+  border-radius: 18px;
+  border: 1px dashed rgba(140, 245, 196, 0.18);
+  padding: 18px;
+  color: var(--muted);
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: fit-content;
+  border-radius: 999px;
+  padding: 6px 10px;
+  background: rgba(140, 245, 196, 0.12);
+  color: var(--accent);
+  font-size: 0.8rem;
+}
+
+.analysis-grid {
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+
+@media (max-width: 1180px) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+
+  .sidebar {
+    position: static;
+  }
+
+  .workspace-grid,
+  .results-grid,
+  .hero {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .field-row,
+  .project-header,
+  .project-actions {
+    flex-direction: column;
+  }
+
+  .metric-grid {
+    grid-template-columns: 1fr;
+  }
+}
